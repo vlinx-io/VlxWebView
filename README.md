@@ -1,5 +1,7 @@
 # VlxWebView
 
+**English** | [简体中文](README.zh-CN.md)
+
 [![Built with VelaTerm](https://img.shields.io/badge/Built%20with-VelaTerm-111827?style=flat-square)](https://github.com/vlinx-io/VelaTerm)
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue?style=flat-square)](LICENSE)
 [![Java](https://img.shields.io/badge/Java-17%2B-orange?style=flat-square)](java/pom.xml)
@@ -109,7 +111,7 @@ Launch with `-Dvlxwebview.host=/path/to/vlxhost` (or include a packaged platform
 
 ## Documentation
 
-- **[User & Operations Manual](docs/user-guide.md)** -- End-to-end guide: building, host discovery, configuration, UI toolkits, JS/DOM/Network/Printing/Extensions APIs, packaging, macOS code signing, and troubleshooting
+- **[User & Operations Manual (English)](docs/user-guide.md)** / **[用户与操作手册（简体中文）](docs/user-guide.zh-CN.md)** -- End-to-end guide: building, host discovery, configuration, UI toolkits, JS/DOM/Network/Printing/Extensions APIs, packaging, macOS code signing, and troubleshooting
 - **[Control Protocol](docs/control-protocol.md)** -- Binary control-plane protocol specification
 - **[Shared Memory Layout](docs/shared-memory-layout.md)** -- Frame buffer layout and lock-free synchronization
 - **[GPU Shared Texture & UI Toolkits](docs/gpu-shared-texture-and-ui-toolkits.md)** -- Rendering pipelines across Swing, JavaFX, SWT, and Compose Desktop

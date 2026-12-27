@@ -1,5 +1,7 @@
 # VlxWebView User & Operations Manual
 
+**English** | [简体中文](user-guide.zh-CN.md)
+
 This manual covers building **VlxWebView** from source, configuring and operating the native Chromium host (`vlxhost`), integrating VlxWebView into Swing, JavaFX, SWT, and Compose Desktop applications, using core browser APIs, packaging and code signing for distribution, running automated tests, and troubleshooting common issues.
 
 > **This project is built with [VelaTerm](https://github.com/vlinx-io/VelaTerm).**
