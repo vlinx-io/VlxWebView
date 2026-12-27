@@ -1,0 +1,157 @@
+{
+  "_comment": "Single version lock for CEF sources, custom patches, and official standard distributions across all seven targets. Upgrading requires building and verifying capability and profile compatibility with an isolated candidate lock rather than merely updating version strings.",
+  "target": "macosarm64",
+  "cef": {
+    "branch": "7922",
+    "commit": "2384915b7b1f0fe5ad1107e48d80c34e86b698d7",
+    "version": "151.3.24+g2384915+chromium-151.0.7922.174",
+    "url": "https://github.com/chromiumembedded/cef.git",
+    "mirror_url": "https://bitbucket.org/chromiumembedded/cef.git",
+    "_note": "automate-git.py defaults to the GitHub mirror; Bitbucket is the canonical upstream CEF repository with identical commits."
+  },
+  "chromium": {
+    "checkout": "refs/tags/151.0.7922.174",
+    "commit": "39c51c70dd5feca6b6aba5bb7997b595011c553d",
+    "version": "151.0.7922.174",
+    "url": "https://chromium.googlesource.com/chromium/src.git"
+  },
+  "depot_tools": {
+    "commit": "94e89b10b92cc9d6e58fc8d1b6474b7d29e8a114",
+    "url": "https://chromium.googlesource.com/chromium/tools/depot_tools.git",
+    "_note": "Taken from CHROMIUM_BUILD_COMPATIBILITY.txt at the locked CEF commit; automate-git.py checks out this exact revision."
+  },
+  "automate_git": {
+    "commit": "cd89341bfe7eb5e856e98c8cac9b29fe5f77f926",
+    "sha256": "fe0c880fd2a91ac3ab4c82301f596295cecc1901e503507e36300a5b58578dcd",
+    "_note": "Upstream CEF documentation specifies using automate-git.py from the master branch even when building release branches, so this pins a master commit."
+  },
+  "gn_defines": "is_official_build=true symbol_level=1",
+  "build": {
+    "ninja_target": "cefclient",
+    "_ninja_target_note": "Must be cefclient on macOS: make_distrib.py extracts the framework from cefclient.app/Contents/Frameworks, so building only cefsimple causes make_distrib.py with --allow-partial to silently skip the Release directory.",
+    "archive_format": "tar.bz2",
+    "jobs": 2
+  },
+  "patches": [
+    {
+      "scope": "chromium",
+      "file": "0001-autofill-suggestions-hook.patch",
+      "sha256": "53f257f5183c2917086316c54e559ad4c88ac8bff1751dd1bd36c8793cff6497"
+    },
+    {
+      "scope": "chromium",
+      "file": "0002-cef-otr-memory-services.patch",
+      "sha256": "583416d031c636664edcdd79e89cdac00618543b63eab4700ebe782459b5bb2a"
+    },
+    {
+      "scope": "chromium",
+      "file": "0003-password-mutation-results.patch",
+      "sha256": "00145b197e807ebef8f9e4bab24502f4113dbc01c336d1b893c235f048484eed"
+    },
+    {
+      "scope": "chromium",
+      "file": "0004-folder-upload-windowless.patch",
+      "sha256": "d87a5323f554d1b66ffe73de5b6ad12dd30e43e2d27e90e0a79b9bf188183243"
+    },
+    {
+      "scope": "cef",
+      "file": "0001-osr-mac-internal-select-popup.patch",
+      "sha256": "cd0bd53b782d41f46525b245a6014b0810ced5a8e76e5453e0ccf73ab261ef82"
+    },
+    {
+      "scope": "cef",
+      "file": "0002-vlx-api-build-files.patch",
+      "sha256": "a608db3aacd9df927854ef02f4cbc5289b23de1d56931cd7f3e5bb735911b9a3"
+    },
+    {
+      "scope": "cef",
+      "file": "0003-spellcheck-api.patch",
+      "sha256": "bacb43f45e8a89158be1558672681e2ddb44e9e988723ff4d4b081b678966549"
+    },
+    {
+      "scope": "cef",
+      "file": "0004-autofill-store-api.patch",
+      "sha256": "099f0e3766b988fb71e126481d17820226ea2b39542d210ae24ef12381721207"
+    },
+    {
+      "scope": "cef",
+      "file": "0005-extension-manager-api.patch",
+      "sha256": "7a77f89d26e2fed2fad2aad1fa0ab57cc72a4b5e9519086bde19a6b1d665b95b"
+    },
+    {
+      "scope": "cef",
+      "file": "0006-autofill-suggestions-api.patch",
+      "sha256": "815db03d19fd4ce64fab66f04aa7030e2beaa2ea7c8aeb95937f510726a16e99"
+    },
+    {
+      "scope": "cef",
+      "file": "0007-otr-bootstrap-memory.patch",
+      "sha256": "b2cd4fea96120765cfd4d57eae28b33e95f3659ab537803a8d21ffe8a5231a87"
+    }
+  ],
+  "targets": {
+    "windows32": {
+      "system": "windows",
+      "target_os": "win",
+      "target_cpu": "x86",
+      "project_arch": "x86",
+      "config_dir": "Release_GN_x86",
+      "official_sha1": "bc203160fffab690b042fdfb8a7d9261127340c7",
+      "official_size": 289751701
+    },
+    "windows64": {
+      "system": "windows",
+      "target_os": "win",
+      "target_cpu": "x64",
+      "project_arch": "x86_64",
+      "config_dir": "Release_GN_x64",
+      "official_sha1": "7c75fbdc8a18e8310bb64e67729974687f1f7c2b",
+      "official_size": 355306197
+    },
+    "windowsarm64": {
+      "system": "windows",
+      "target_os": "win",
+      "target_cpu": "arm64",
+      "project_arch": "arm64",
+      "config_dir": "Release_GN_arm64",
+      "official_sha1": "af3df82f6bb2715c01f453216f8fce3a11a811c3",
+      "official_size": 333438624
+    },
+    "macosx64": {
+      "system": "darwin",
+      "target_os": "mac",
+      "target_cpu": "x64",
+      "project_arch": "x86_64",
+      "config_dir": "Release_GN_x64",
+      "official_sha1": "fa0935cd764c7b1e53ddf8c24d1a47a76ba95205",
+      "official_size": 334797355
+    },
+    "macosarm64": {
+      "system": "darwin",
+      "target_os": "mac",
+      "target_cpu": "arm64",
+      "project_arch": "arm64",
+      "config_dir": "Release_GN_arm64",
+      "official_sha1": "0132e8440567c9d1dd8c6dd478c554349ad0bc86",
+      "official_size": 297936244
+    },
+    "linux64": {
+      "system": "linux",
+      "target_os": "linux",
+      "target_cpu": "x64",
+      "project_arch": "x86_64",
+      "config_dir": "Release_GN_x64",
+      "official_sha1": "700df8543186b6a2efbb899ed6e196a3677abb70",
+      "official_size": 675290487
+    },
+    "linuxarm64": {
+      "system": "linux",
+      "target_os": "linux",
+      "target_cpu": "arm64",
+      "project_arch": "arm64",
+      "config_dir": "Release_GN_arm64",
+      "official_sha1": "e171e03d08497a4505d154d21e2ed6c317ec37b4",
+      "official_size": 865345951
+    }
+  }
+}

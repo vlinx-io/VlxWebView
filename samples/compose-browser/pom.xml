@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <!--
+    Sample: embeds a browser in a Compose Desktop window. Compose requires Kotlin, so this project uses Kotlin + Maven.
+    Align Kotlin and Compose versions with vlx-webview-compose (Kotlin 2.0.21, Compose 1.7.3).
+  -->
+  <groupId>io.vlinx.webview.samples</groupId>
+  <artifactId>compose-browser</artifactId>
+  <version>1.0</version>
+
+  <properties>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <maven.compiler.release>17</maven.compiler.release>
+    <vlx-webview.version>0.1.1-SNAPSHOT</vlx-webview.version>
+    <kotlin.version>2.0.21</kotlin.version>
+    <compose.version>1.7.3</compose.version>
+  </properties>
+
+  <repositories>
+    <!-- Several androidx dependencies required by Compose are published only on Google's Maven repository -->
+    <repository>
+      <id>google</id>
+      <url>https://maven.google.com</url>
+    </repository>
+  </repositories>
+
+  <dependencies>
+    <!-- Compose integration; brings in Compose and the Skia runtime for the current build OS -->
+    <dependency>
+      <groupId>io.vlinx.webview</groupId>
+      <artifactId>vlx-webview-compose</artifactId>
+      <version>${vlx-webview.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.jetbrains.kotlin</groupId>
+      <artifactId>kotlin-stdlib</artifactId>
+      <version>${kotlin.version}</version>
+    </dependency>
+    <!-- Use the -desktop JVM artifact; the unsuffixed multiplatform coordinate requires Gradle module metadata -->
+    <dependency>
+      <groupId>org.jetbrains.compose.material</groupId>
+      <artifactId>material-desktop</artifactId>
+      <version>${compose.version}</version>
+    </dependency>
+    <!-- Compose compiler plugin: declared as provided so maven-dependency-plugin exposes its JAR path below -->
+    <dependency>
+      <groupId>org.jetbrains.kotlin</groupId>
+      <artifactId>kotlin-compose-compiler-plugin</artifactId>
+      <version>${kotlin.version}</version>
+      <scope>provided</scope>
+    </dependency>
+  </dependencies>
+
+  <!-- Platform-specific browser host package, selected automatically based on the build OS/arch -->
+  <profiles>
+    <profile>
+      <id>mac-arm</id>
+      <activation><os><family>mac</family><arch>aarch64</arch></os></activation>
+      <dependencies>
+        <dependency>
+          <groupId>io.vlinx.webview</groupId>
+          <artifactId>vlx-webview-mac-arm</artifactId>
+          <version>${vlx-webview.version}</version>
+        </dependency>
+      </dependencies>
+    </profile>
+    <profile>
+      <id>win64</id>
+      <activation><os><family>windows</family><arch>amd64</arch></os></activation>
+      <dependencies>
+        <dependency>
+          <groupId>io.vlinx.webview</groupId>
+          <artifactId>vlx-webview-win64</artifactId>
+          <version>${vlx-webview.version}</version>
+        </dependency>
+      </dependencies>
+    </profile>
+    <profile>
+      <id>linux64</id>
+      <activation><os><family>unix</family><name>Linux</name><arch>amd64</arch></os></activation>
+      <dependencies>
+        <dependency>
+          <groupId>io.vlinx.webview</groupId>
+          <artifactId>vlx-webview-linux64</artifactId>
+          <version>${vlx-webview.version}</version>
+        </dependency>
+      </dependencies>
+    </profile>
+  </profiles>
+
+  <build>
+    <sourceDirectory>src/main/kotlin</sourceDirectory>
+    <plugins>
+      <plugin>
+        <!-- Exposes each dependency's JAR path as a property (groupId:artifactId:type) for -Xplugin below -->
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-dependency-plugin</artifactId>
+        <version>3.7.1</version>
+        <executions>
+          <execution>
+            <phase>initialize</phase>
+            <goals><goal>properties</goal></goals>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.jetbrains.kotlin</groupId>
+        <artifactId>kotlin-maven-plugin</artifactId>
+        <version>${kotlin.version}</version>
+        <executions>
+          <execution>
+            <id>compile</id>
+            <phase>compile</phase>
+            <goals><goal>compile</goal></goals>
+          </execution>
+        </executions>
+        <configuration>
+          <jvmTarget>${maven.compiler.release}</jvmTarget>
+          <!--
+            Maven has no built-in extension for the Compose compiler plugin (<compilerPlugins> only accepts plugins
+            with dedicated Maven extensions), so pass the non-embeddable plugin JAR directly via -Xplugin.
+          -->
+          <args>
+            <arg>-Xplugin=${org.jetbrains.kotlin:kotlin-compose-compiler-plugin:jar}</arg>
+          </args>
+        </configuration>
+      </plugin>
+      <plugin>
+        <!-- Run directly with: mvn compile exec:exec -->
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>exec-maven-plugin</artifactId>
+        <version>3.5.0</version>
+        <configuration>
+          <executable>java</executable>
+          <arguments>
+            <argument>-classpath</argument>
+            <classpath/>
+            <argument>samples.ComposeBrowserKt</argument>
+          </arguments>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>

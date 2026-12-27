@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>io.vlinx.webview</groupId>
+    <artifactId>vlx-webview-parent</artifactId>
+    <version>0.1.1-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>vlx-webview-swt</artifactId>
+
+  <name>VlxWebView SWT</name>
+  <description>SWT UI component BrowserCanvas</description>
+
+  <!-- The platform artifact bundles both SWT classes and native libraries, selected by OS and JDK architecture.
+       Exclude its generic SWT transitive dependency to avoid duplicate classes and conflicting platform resolution. -->
+  <properties>
+    <swt.artifact>unsupported-platform</swt.artifact>
+  </properties>
+
+  <dependencies>
+    <dependency>
+      <groupId>io.vlinx.webview</groupId>
+      <artifactId>vlx-webview-core</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.eclipse.platform</groupId>
+      <artifactId>${swt.artifact}</artifactId>
+      <version>${swt.version}</version>
+      <exclusions>
+        <exclusion>
+          <groupId>*</groupId>
+          <artifactId>*</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+  </dependencies>
+
+  <profiles>
+    <profile>
+      <id>swt-macos-arm64</id>
+      <activation><os><family>mac</family><arch>arm64</arch></os></activation>
+      <properties><swt.artifact>org.eclipse.swt.cocoa.macosx.aarch64</swt.artifact></properties>
+    </profile>
+    <profile>
+      <id>swt-macos-aarch64</id>
+      <activation>
+        <os><family>mac</family><arch>aarch64</arch></os>
+      </activation>
+      <properties>
+        <swt.artifact>org.eclipse.swt.cocoa.macosx.aarch64</swt.artifact>
+      </properties>
+    </profile>
+    <profile>
+      <id>swt-macos-x86_64</id>
+      <activation>
+        <os><family>mac</family><arch>x86_64</arch></os>
+      </activation>
+      <properties>
+        <swt.artifact>org.eclipse.swt.cocoa.macosx.x86_64</swt.artifact>
+      </properties>
+    </profile>
+    <profile>
+      <id>swt-windows-x86_64</id>
+      <activation>
+        <os><family>windows</family><arch>amd64</arch></os>
+      </activation>
+      <properties>
+        <swt.artifact>org.eclipse.swt.win32.win32.x86_64</swt.artifact>
+      </properties>
+    </profile>
+    <profile>
+      <id>swt-linux-x86_64</id>
+      <activation>
+        <os><family>unix</family><name>linux</name><arch>amd64</arch></os>
+      </activation>
+      <properties>
+        <swt.artifact>org.eclipse.swt.gtk.linux.x86_64</swt.artifact>
+      </properties>
+    </profile>
+    <profile>
+      <id>swt-windows-x86_64-alias</id>
+      <activation><os><family>windows</family><arch>x86_64</arch></os></activation>
+      <properties><swt.artifact>org.eclipse.swt.win32.win32.x86_64</swt.artifact></properties>
+    </profile>
+    <profile>
+      <id>swt-windows-aarch64</id>
+      <activation><os><family>windows</family><arch>aarch64</arch></os></activation>
+      <properties><swt.artifact>org.eclipse.swt.win32.win32.aarch64</swt.artifact></properties>
+    </profile>
+    <profile>
+      <id>swt-windows-arm64</id>
+      <activation><os><family>windows</family><arch>arm64</arch></os></activation>
+      <properties><swt.artifact>org.eclipse.swt.win32.win32.aarch64</swt.artifact></properties>
+    </profile>
+    <profile>
+      <id>swt-linux-x86_64-alias</id>
+      <activation><os><name>linux</name><arch>x86_64</arch></os></activation>
+      <properties><swt.artifact>org.eclipse.swt.gtk.linux.x86_64</swt.artifact></properties>
+    </profile>
+    <profile>
+      <id>swt-linux-aarch64</id>
+      <activation><os><name>linux</name><arch>aarch64</arch></os></activation>
+      <properties><swt.artifact>org.eclipse.swt.gtk.linux.aarch64</swt.artifact></properties>
+    </profile>
+    <profile>
+      <id>swt-linux-arm64</id>
+      <activation><os><name>linux</name><arch>arm64</arch></os></activation>
+      <properties><swt.artifact>org.eclipse.swt.gtk.linux.aarch64</swt.artifact></properties>
+    </profile>
+  </profiles>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-enforcer-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>require-swt-platform</id>
+            <goals><goal>enforce</goal></goals>
+            <configuration>
+              <rules>
+                <requireProperty>
+                  <property>swt.artifact</property>
+                  <regex>org\.eclipse\.swt\.(cocoa\.macosx|win32\.win32|gtk\.linux)\.(aarch64|x86_64)</regex>
+                  <regexMessage>No matching SWT 3.128.0 runtime artifact was selected for this platform. Verify your OS and JDK architecture; 32-bit Windows toolkit support is not available.</regexMessage>
+                </requireProperty>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+      </plugin>
+    </plugins>
+  </build>
+
+</project>

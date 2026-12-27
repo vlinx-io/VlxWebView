@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>io.vlinx.webview</groupId>
+  <artifactId>vlx-webview-parent</artifactId>
+  <version>0.1.1-SNAPSHOT</version>
+  <packaging>pom</packaging>
+
+  <name>VlxWebView</name>
+  <description>Embed Chromium in Java applications via an isolated out-of-process native host with zero Java-side native dependencies</description>
+
+  <!--
+    Module split rationale: Each UI toolkit integration (JavaFX, SWT, Compose Desktop) pulls in
+    its own third-party dependencies. Keeping vlx-webview-core standalone ensures that Swing/AWT
+    or headless consumers incur zero third-party JAR dependencies; consumers only add the module
+    for the UI toolkit they actually use.
+
+    vlx-webview-core enforces zero dependencies at build time via maven-enforcer-plugin in
+    vlx-webview-core/pom.xml.
+  -->
+
+  <modules>
+    <module>vlx-webview-core</module>
+    <module>vlx-webview-swing</module>
+    <module>vlx-webview-javafx</module>
+    <module>vlx-webview-swt</module>
+    <module>vlx-webview-compose</module>
+  </modules>
+
+  <properties>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <!-- Java 17 language and bytecode baseline. -->
+    <maven.compiler.release>17</maven.compiler.release>
+
+    <javafx.version>21.0.6</javafx.version>
+    <swt.version>3.128.0</swt.version>
+  </properties>
+
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>io.vlinx.webview</groupId>
+        <artifactId>vlx-webview-core</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
+  <build>
+    <pluginManagement>
+      <plugins>
+        <plugin>
+          <!-- Pin a modern compiler plugin version that supports the <release> parameter. -->
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-compiler-plugin</artifactId>
+          <version>3.13.0</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-enforcer-plugin</artifactId>
+          <version>3.5.0</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-deploy-plugin</artifactId>
+          <version>3.1.3</version>
+        </plugin>
+      </plugins>
+    </pluginManagement>
+    <plugins>
+      <plugin>
+        <!-- Attach source JARs during packaging for IDE navigation. -->
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-source-plugin</artifactId>
+        <version>3.3.1</version>
+        <executions>
+          <execution>
+            <id>attach-sources</id>
+            <goals><goal>jar-no-fork</goal></goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+
+</project>

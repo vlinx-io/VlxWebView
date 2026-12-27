@@ -1,0 +1,44 @@
+diff --git a/chrome/browser/ui/autofill/chrome_autofill_client.cc b/chrome/browser/ui/autofill/chrome_autofill_client.cc
+index d70314612e..fffcde9492 100644
+--- a/chrome/browser/ui/autofill/chrome_autofill_client.cc
++++ b/chrome/browser/ui/autofill/chrome_autofill_client.cc
+@@ -25,6 +25,11 @@
+ #include "base/task/single_thread_task_runner.h"
+ #include "base/time/time.h"
+ #include "build/build_config.h"
++#include "cef/libcef/features/features.h"
++
++#if BUILDFLAG(ENABLE_CEF)
++#include "cef/libcef/browser/autofill_suggestions_impl.h"
++#endif
+ #include "chrome/browser/accessibility_annotator/at_memory_query_service_factory.h"
+ #include "chrome/browser/account_settings/account_setting_service_factory.h"
+ #include "chrome/browser/actor/actor_keyed_service.h"
+@@ -904,6 +909,10 @@ void ChromeAutofillClient::UpdateAutofillSuggestions(
+ void ChromeAutofillClient::HideSuggestions(
+     SuggestionHidingReason reason,
+     std::optional<FillingProduct> product) {
++#if BUILDFLAG(ENABLE_CEF)
++  cef_autofill_suggestions::MaybeHide(web_contents());
++#endif
++
+   if (!suggestion_controller_) {
+     return;
+   }
+@@ -1354,6 +1363,16 @@ void ChromeAutofillClient::ShowAutofillSuggestionsImpl(
+     SuggestionUiSessionId session_id,
+     const PopupOpenArgs& open_args,
+     base::WeakPtr<AutofillSuggestionDelegate> delegate) {
++#if BUILDFLAG(ENABLE_CEF)
++  // The suggestion list below is a native widget anchored to a browser window.
++  // A windowless (CEF off-screen) browser has none, so hand the suggestions to
++  // the embedder if it wants to draw them itself.
++  if (cef_autofill_suggestions::MaybeShow(web_contents(), open_args,
++                                          delegate)) {
++    return;
++  }
++#endif  // BUILDFLAG(ENABLE_CEF)
++
+   // Convert element_bounds to be in screen space.
+   const gfx::Rect client_area = web_contents()->GetContainerBounds();
+   const gfx::RectF element_bounds_in_screen_space =

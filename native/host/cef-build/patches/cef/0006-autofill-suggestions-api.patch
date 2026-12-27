@@ -1,0 +1,351 @@
+diff --git a/include/cef_autofill_suggestions.h b/include/cef_autofill_suggestions.h
+new file mode 100644
+index 000000000..ad7c5d357
+--- /dev/null
++++ b/include/cef_autofill_suggestions.h
+@@ -0,0 +1,110 @@
++// Copyright (c) 2026 The Chromium Embedded Framework Authors. All rights
++// reserved. Use of this source code is governed by a BSD-style license that
++// can be found in the LICENSE file.
++//
++// ---------------------------------------------------------------------------
++//
++// The contents of this file must follow a specific format in order to
++// support the CEF translator tool. See the translator.README.txt file in the
++// tools directory for more information.
++//
++
++#ifndef CEF_INCLUDE_CEF_AUTOFILL_SUGGESTIONS_H_
++#define CEF_INCLUDE_CEF_AUTOFILL_SUGGESTIONS_H_
++#pragma once
++
++#include "include/cef_api_hash.h"
++#include "include/cef_base.h"
++#include "include/cef_browser.h"
++#include "include/cef_request_context.h"
++#include "include/cef_values.h"
++
++#if CEF_API_ADDED(CEF_EXPERIMENTAL)
++
++///
++/// Used to pick a suggestion from a list that
++/// CefAutofillSuggestionsHandler::OnShowSuggestions was given, or to dismiss
++/// the list. Must be used on the browser process UI thread. The list stays
++/// alive until one of these methods is called.
++///
++/*--cef(source=library,added=EXPERIMENTAL)--*/
++class CefAutofillSuggestionsCallback : public virtual CefBaseRefCounted {
++ public:
++  ///
++  /// Fill the form with the suggestion at |index|, counting from zero in the
++  /// order the suggestions were given.
++  ///
++  /*--cef()--*/
++  virtual void Accept(int index) = 0;
++
++  ///
++  /// Dismiss the list without filling anything.
++  ///
++  /*--cef()--*/
++  virtual void Cancel() = 0;
++};
++
++///
++/// Implement this interface to draw the autofill suggestion list yourself.
++///
++/// Chromium normally shows these suggestions in a native window that sits on
++/// top of the browser. A windowless browser has no such window, so without a
++/// handler the list is never seen. Registering a handler hands the suggestions
++/// to the application instead, which draws them wherever its browser view is.
++///
++/// The methods of this class are called on the browser process UI thread.
++///
++/*--cef(source=client,added=EXPERIMENTAL)--*/
++class CefAutofillSuggestionsHandler : public virtual CefBaseRefCounted {
++ public:
++  ///
++  /// Called when a list of suggestions should be shown for the form field at
++  /// |x|, |y| with size |width| and |height|, in view coordinates.
++  ///
++  /// Each entry of |suggestions| is a dictionary with the "text" key and,
++  /// where the engine provides them, the "label" and "secondary_text" keys.
++  ///
++  /// Return true to take over the display of the list, in which case
++  /// |callback| must eventually be used. Return false to let the engine handle
++  /// it, which for a windowless browser means nothing will be shown.
++  ///
++  /*--cef()--*/
++  virtual bool OnShowSuggestions(
++      CefRefPtr<CefBrowser> browser,
++      CefRefPtr<CefListValue> suggestions,
++      int x,
++      int y,
++      int width,
++      int height,
++      CefRefPtr<CefAutofillSuggestionsCallback> callback) = 0;
++
++  ///
++  /// Called when the suggestion list should be taken down, for example because
++  /// the field lost focus or the page navigated away. The callback given to
++  /// OnShowSuggestions is no longer usable after this.
++  ///
++  /*--cef()--*/
++  virtual void OnHideSuggestions(CefRefPtr<CefBrowser> browser) = 0;
++};
++
++///
++/// Registers the handler that draws autofill suggestion lists for a request
++/// context (browsing profile).
++///
++/*--cef(source=library,added=EXPERIMENTAL)--*/
++class CefAutofillSuggestions : public virtual CefBaseRefCounted {
++ public:
++  ///
++  /// Sets the handler for |request_context|. Pass NULL for |handler| to go
++  /// back to letting the engine handle the list. Pass NULL for
++  /// |request_context| to use the global request context. Must be called on
++  /// the browser process UI thread.
++  ///
++  /*--cef(optional_param=request_context,optional_param=handler)--*/
++  static void SetHandler(CefRefPtr<CefRequestContext> request_context,
++                         CefRefPtr<CefAutofillSuggestionsHandler> handler);
++};
++
++#endif  // CEF_API_ADDED(CEF_EXPERIMENTAL)
++
++#endif  // CEF_INCLUDE_CEF_AUTOFILL_SUGGESTIONS_H_
+diff --git a/libcef/browser/autofill_suggestions_impl.cc b/libcef/browser/autofill_suggestions_impl.cc
+new file mode 100644
+index 000000000..de2d5d5f9
+--- /dev/null
++++ b/libcef/browser/autofill_suggestions_impl.cc
+@@ -0,0 +1,182 @@
++// Copyright (c) 2026 The Chromium Embedded Framework Authors. All rights
++// reserved. Use of this source code is governed by a BSD-style license that can
++// be found in the LICENSE file.
++
++#include "cef/libcef/browser/autofill_suggestions_impl.h"
++
++#include "cef/include/cef_autofill_suggestions.h"
++
++#include <map>
++#include <string>
++#include <utility>
++#include <vector>
++
++#include "base/no_destructor.h"
++#include "base/strings/utf_string_conversions.h"
++#include "cef/libcef/browser/browser_host_base.h"
++#include "cef/libcef/browser/request_context_impl.h"
++#include "cef/libcef/browser/thread_util.h"
++#include "cef/libcef/common/api_version_util.h"
++#include "chrome/browser/profiles/profile.h"
++#include "components/autofill/core/browser/suggestions/suggestion.h"
++#include "components/autofill/core/browser/ui/autofill_suggestion_delegate.h"
++#include "content/public/browser/web_contents.h"
++
++namespace {
++
++// One handler per browsing profile, keyed by raw Profile*: the embedder clears
++// its handler before profile teardown, and even if left behind, a stale key
++// will never be matched by any live WebContents.
++using HandlerMap = std::map<Profile*, CefRefPtr<CefAutofillSuggestionsHandler>>;
++
++HandlerMap& GetHandlers() {
++  static base::NoDestructor<HandlerMap> handlers;
++  return *handlers;
++}
++
++CefRefPtr<CefAutofillSuggestionsHandler> FindHandler(Profile* profile) {
++  if (!profile) {
++    return nullptr;
++  }
++  auto found = GetHandlers().find(profile);
++  return found == GetHandlers().end() ? nullptr : found->second;
++}
++
++CefRefPtr<CefListValue> ToList(
++    const std::vector<autofill::Suggestion>& suggestions) {
++  CefRefPtr<CefListValue> list = CefListValue::Create();
++  size_t index = 0;
++  for (const autofill::Suggestion& suggestion : suggestions) {
++    CefRefPtr<CefDictionaryValue> dict = CefDictionaryValue::Create();
++    dict->SetString("text", base::UTF16ToUTF8(suggestion.main_text.value));
++    // |labels| is a 2D table of rows and segments per row; the first segment
++    // (for example, the street address after a name) is sufficient here.
++    if (!suggestion.labels.empty() && !suggestion.labels.front().empty()) {
++      dict->SetString(
++          "label",
++          base::UTF16ToUTF8(suggestion.labels.front().front().value));
++    }
++    if (!suggestion.additional_label.empty()) {
++      dict->SetString("secondary_text",
++                      base::UTF16ToUTF8(suggestion.additional_label));
++    }
++    // Mark non-filling items (separators, "Manage addresses...") for custom UI.
++    dict->SetBool("acceptable", suggestion.IsAcceptable());
++    list->SetDictionary(index++, dict);
++  }
++  return list;
++}
++
++// Handle passed to the embedder to accept an entry or cancel. Owns a copy of
++// the suggestions because Chromium's PopupOpenArgs only lives during the call.
++class CallbackImpl : public CefAutofillSuggestionsCallback {
++ public:
++  CallbackImpl(std::vector<autofill::Suggestion> suggestions,
++               base::WeakPtr<autofill::AutofillSuggestionDelegate> delegate)
++      : suggestions_(std::move(suggestions)), delegate_(std::move(delegate)) {}
++
++  CallbackImpl(const CallbackImpl&) = delete;
++  CallbackImpl& operator=(const CallbackImpl&) = delete;
++
++  void Accept(int index) override {
++    CEF_REQUIRE_UIT_RETURN_VOID();
++    if (done_ || !delegate_ || index < 0 ||
++        static_cast<size_t>(index) >= suggestions_.size()) {
++      return;
++    }
++    done_ = true;
++    autofill::AutofillSuggestionDelegate::SuggestionMetadata metadata;
++    metadata.row = index;
++    delegate_->DidAcceptSuggestion(suggestions_[index], metadata);
++  }
++
++  void Cancel() override {
++    CEF_REQUIRE_UIT_RETURN_VOID();
++    if (done_ || !delegate_) {
++      return;
++    }
++    done_ = true;
++    delegate_->OnSuggestionsHidden(
++        autofill::SuggestionHidingReason::kUserAborted);
++  }
++
++ private:
++  ~CallbackImpl() override = default;
++
++  const std::vector<autofill::Suggestion> suggestions_;
++  base::WeakPtr<autofill::AutofillSuggestionDelegate> delegate_;
++  bool done_ = false;
++
++  IMPLEMENT_REFCOUNTING(CallbackImpl);
++};
++
++}  // namespace
++
++namespace cef_autofill_suggestions {
++
++bool MaybeShow(
++    content::WebContents* web_contents,
++    const autofill::AutofillClient::PopupOpenArgs& open_args,
++    base::WeakPtr<autofill::AutofillSuggestionDelegate> delegate) {
++  CEF_REQUIRE_UIT_RETURN(false);
++  if (!web_contents) {
++    return false;
++  }
++  auto browser = CefBrowserHostBase::GetBrowserForContents(web_contents);
++  if (!browser) {
++    return false;
++  }
++  auto handler = FindHandler(
++      Profile::FromBrowserContext(web_contents->GetBrowserContext()));
++  if (!handler) {
++    return false;
++  }
++
++  const gfx::RectF& bounds = open_args.element_bounds;
++  CefRefPtr<CallbackImpl> callback =
++      new CallbackImpl(open_args.suggestions, std::move(delegate));
++  if (!handler->OnShowSuggestions(
++          browser.get(), ToList(open_args.suggestions),
++          static_cast<int>(bounds.x()), static_cast<int>(bounds.y()),
++          static_cast<int>(bounds.width()), static_cast<int>(bounds.height()),
++          callback.get())) {
++    return false;
++  }
++  return true;
++}
++
++void MaybeHide(content::WebContents* web_contents) {
++  CEF_REQUIRE_UIT_RETURN_VOID();
++  if (!web_contents) {
++    return;
++  }
++  auto browser = CefBrowserHostBase::GetBrowserForContents(web_contents);
++  if (!browser) {
++    return;
++  }
++  auto handler = FindHandler(
++      Profile::FromBrowserContext(web_contents->GetBrowserContext()));
++  if (handler) {
++    handler->OnHideSuggestions(browser.get());
++  }
++}
++
++}  // namespace cef_autofill_suggestions
++
++// static
++void CefAutofillSuggestions::SetHandler(
++    CefRefPtr<CefRequestContext> request_context,
++    CefRefPtr<CefAutofillSuggestionsHandler> handler) {
++  CEF_API_REQUIRE_ADDED(CEF_EXPERIMENTAL);
++  CEF_REQUIRE_UIT_RETURN_VOID();
++
++  Profile* profile = CefRequestContextImpl::GetProfile(request_context);
++  if (!profile) {
++    return;
++  }
++  if (handler) {
++    GetHandlers()[profile] = handler;
++  } else {
++    GetHandlers().erase(profile);
++  }
++}
+diff --git a/libcef/browser/autofill_suggestions_impl.h b/libcef/browser/autofill_suggestions_impl.h
+new file mode 100644
+index 000000000..b92afa726
+--- /dev/null
++++ b/libcef/browser/autofill_suggestions_impl.h
+@@ -0,0 +1,41 @@
++// Copyright (c) 2026 The Chromium Embedded Framework Authors. All rights
++// reserved. Use of this source code is governed by a BSD-style license that can
++// be found in the LICENSE file.
++
++#ifndef CEF_LIBCEF_BROWSER_AUTOFILL_SUGGESTIONS_IMPL_H_
++#define CEF_LIBCEF_BROWSER_AUTOFILL_SUGGESTIONS_IMPL_H_
++#pragma once
++
++#include "base/memory/weak_ptr.h"
++#include "components/autofill/core/browser/foundations/autofill_client.h"
++
++namespace autofill {
++class AutofillSuggestionDelegate;
++}
++
++namespace content {
++class WebContents;
++}
++
++// Included directly from Chromium code, so do NOT include any public CEF
++// headers here: the chrome/browser/ui/autofill target does not have CEF's
++// include path. Public CefAutofillSuggestions types are used only in the .cc.
++//
++// Called from Chromium's autofill client (patched in
++// chrome/browser/ui/autofill/chrome_autofill_client.cc).
++//
++// Background: Chromium renders autofill suggestions in a native popup attached
++// to a browser window; windowless rendering has none, so the embedder draws it.
++namespace cef_autofill_suggestions {
++
++// Returns true if handled by the embedder so Chromium skips its native popup.
++bool MaybeShow(content::WebContents* web_contents,
++               const autofill::AutofillClient::PopupOpenArgs& open_args,
++               base::WeakPtr<autofill::AutofillSuggestionDelegate> delegate);
++
++// Dismisses the suggestion list; no-op when no embedder handler is registered.
++void MaybeHide(content::WebContents* web_contents);
++
++}  // namespace cef_autofill_suggestions
++
++#endif  // CEF_LIBCEF_BROWSER_AUTOFILL_SUGGESTIONS_IMPL_H_

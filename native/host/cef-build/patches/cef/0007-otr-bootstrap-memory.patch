@@ -1,0 +1,185 @@
+diff --git a/BUILD.gn b/BUILD.gn
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -724,6 +724,7 @@
+     "libcef/browser/prefs/browser_prefs.h",
+     "libcef/browser/prefs/pref_helper.cc",
+     "libcef/browser/prefs/pref_helper.h",
++    "libcef/browser/prefs/in_memory_profile.h",
+     "libcef/browser/prefs/pref_names.h",
+     "libcef/browser/prefs/pref_registrar.cc",
+     "libcef/browser/prefs/pref_registrar.h",
+diff --git a/libcef/browser/browser_context.h b/libcef/browser/browser_context.h
+--- a/libcef/browser/browser_context.h
++++ b/libcef/browser/browser_context.h
+@@ -116,6 +116,10 @@
+   virtual content::BrowserContext* AsBrowserContext() = 0;
+   virtual Profile* AsProfile() = 0;
+
++  // Non-creating access for asynchronous services. Returns null after Profile
++  // shutdown starts, including inside destruction-observer callbacks.
++  virtual Profile* AsProfileIfAlive() = 0;
++
+   // Returns true if the context is fully initialized.
+   virtual bool IsInitialized() const = 0;
+
+diff --git a/libcef/browser/chrome/chrome_browser_context.cc b/libcef/browser/chrome/chrome_browser_context.cc
+--- a/libcef/browser/chrome/chrome_browser_context.cc
++++ b/libcef/browser/chrome/chrome_browser_context.cc
+@@ -66,6 +66,14 @@
+
+ Profile* ChromeBrowserContext::AsProfile() {
+   CHECK(!destroyed_);
++  return profile_;
++}
++
++Profile* ChromeBrowserContext::AsProfileIfAlive() {
++  CEF_REQUIRE_UIT_RETURN(nullptr);
++  if (destroyed_ || !profile_ || profile_->ShutdownStarted()) {
++    return nullptr;
++  }
+   return profile_;
+ }
+
+diff --git a/libcef/browser/chrome/chrome_browser_context.h b/libcef/browser/chrome/chrome_browser_context.h
+--- a/libcef/browser/chrome/chrome_browser_context.h
++++ b/libcef/browser/chrome/chrome_browser_context.h
+@@ -31,6 +31,7 @@
+   // CefBrowserContext overrides.
+   content::BrowserContext* AsBrowserContext() override;
+   Profile* AsProfile() override;
++  Profile* AsProfileIfAlive() override;
+   bool IsInitialized() const override;
+   void StoreOrTriggerInitCallback(base::OnceClosure callback) override;
+   void Shutdown() override;
+diff --git a/libcef/browser/chrome/chrome_browser_main_extra_parts_cef.cc b/libcef/browser/chrome/chrome_browser_main_extra_parts_cef.cc
+--- a/libcef/browser/chrome/chrome_browser_main_extra_parts_cef.cc
++++ b/libcef/browser/chrome/chrome_browser_main_extra_parts_cef.cc
+@@ -38,8 +38,11 @@
+   CefRequestContextSettings settings;
+   CefContext::Get()->PopulateGlobalRequestContextSettings(&settings);
+
+-  // Use the existing path for the initial profile.
+-  CefString(&settings.cache_path) = profile->GetPath().value();
++  // Keep an empty global cache path empty: it selects a unique CEF OTR
++  // Profile. Only persistent global settings reuse the ordinary initial path.
++  if (settings.cache_path.length != 0) {
++    CefString(&settings.cache_path) = profile->GetPath().value();
++  }
+
+   // Create the global RequestContext.
+   global_request_context_ =
+diff --git a/libcef/browser/chrome/chrome_content_browser_client_cef.cc b/libcef/browser/chrome/chrome_content_browser_client_cef.cc
+--- a/libcef/browser/chrome/chrome_content_browser_client_cef.cc
++++ b/libcef/browser/chrome/chrome_content_browser_client_cef.cc
+@@ -17,6 +17,7 @@
+ #include "cef/libcef/browser/certificate_query.h"
+ #include "cef/libcef/browser/chrome/chrome_browser_main_extra_parts_cef.h"
+ #include "cef/libcef/browser/context.h"
++#include "cef/libcef/browser/prefs/in_memory_profile.h"
+ #include "cef/libcef/browser/net/throttle_handler.h"
+ #include "cef/libcef/browser/net_service/cookie_manager_impl.h"
+ #include "cef/libcef/browser/net_service/login_delegate.h"
+@@ -628,6 +629,10 @@
+     return false;
+   }
+
++  // The transient initial parent is not OTR according to Chrome. Force its
++  // network storage to memory before Chrome configures cookie/cache file paths.
++  in_memory = in_memory || cef_memory_profile::UseInMemoryStorage(
++                               Profile::FromBrowserContext(context));
+   ChromeContentBrowserClient::ConfigureNetworkContextParams(
+       context, in_memory, relative_partition_path, network_context_params,
+       cert_verifier_creation_params);
+diff --git a/libcef/browser/prefs/in_memory_profile.h b/libcef/browser/prefs/in_memory_profile.h
+new file mode 100644
+--- /dev/null
++++ b/libcef/browser/prefs/in_memory_profile.h
+@@ -0,0 +1,45 @@
++// Copyright (c) 2026 The Chromium Embedded Framework Authors. All rights
++// reserved. Use of this source code is governed by a BSD-style license that
++// can be found in the LICENSE file.
++
++#ifndef CEF_LIBCEF_BROWSER_PREFS_IN_MEMORY_PROFILE_H_
++#define CEF_LIBCEF_BROWSER_PREFS_IN_MEMORY_PROFILE_H_
++#pragma once
++
++#include "cef/libcef/browser/context.h"
++#include "chrome/browser/browser_process.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/profiles/profile_manager.h"
++#include "content/public/browser/browser_thread.h"
++
++namespace cef_memory_profile {
++
++inline bool IsCefOffTheRecord(Profile* profile) {
++  return profile && profile->IsOffTheRecord() &&
++         profile->GetOTRProfileID().IsUniqueForCEF();
++}
++
++// Chrome creates its ordinary initial Profile before the CEF global request
++// context. If global cache_path is empty, that Profile is only the bootstrap
++// parent of unique CEF OTR Profiles. Select actual in-memory services before
++// prefs/network/database initialization, rather than cleaning files afterward.
++inline bool IsTransientBootstrapPath(const base::FilePath& path) {
++  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
++  const auto* context = CefContext::Get();
++  if (!context || context->settings().cache_path.length != 0 ||
++      !g_browser_process || !g_browser_process->profile_manager()) {
++    return false;
++  }
++  const auto* manager = g_browser_process->profile_manager();
++  return path == manager->user_data_dir().Append(
++                     ProfileManager::GetInitialProfileDir());
++}
++
++inline bool UseInMemoryStorage(Profile* profile) {
++  return IsCefOffTheRecord(profile) ||
++         (profile && IsTransientBootstrapPath(profile->GetPath()));
++}
++
++}  // namespace cef_memory_profile
++
++#endif  // CEF_LIBCEF_BROWSER_PREFS_IN_MEMORY_PROFILE_H_
+diff --git a/libcef/browser/request_context_impl.cc b/libcef/browser/request_context_impl.cc
+--- a/libcef/browser/request_context_impl.cc
++++ b/libcef/browser/request_context_impl.cc
+@@ -237,6 +237,23 @@
+   return profile;
+ }
+
++Profile* CefRequestContextImpl::GetProfileIfAlive(
++    CefRefPtr<CefRequestContext> request_context) {
++  CEF_REQUIRE_UIT_RETURN(nullptr);
++  if (!CONTEXT_STATE_VALID()) {
++    return nullptr;
++  }
++  // The global branch returns the existing singleton without creating a
++  // BrowserContext. Preserve the public NULL -> global contract.
++  CefRefPtr<CefRequestContextImpl> impl =
++      GetOrCreateForRequestContext(request_context);
++  if (!impl) {
++    return nullptr;
++  }
++  auto* context = impl->browser_context();
++  return context ? context->AsProfileIfAlive() : nullptr;
++}
++
+ bool CefRequestContextImpl::VerifyBrowserContext() const {
+   if (!CEF_CURRENTLY_ON_UIT()) {
+     DCHECK(false) << "called on invalid thread";
+diff --git a/libcef/browser/request_context_impl.h b/libcef/browser/request_context_impl.h
+--- a/libcef/browser/request_context_impl.h
++++ b/libcef/browser/request_context_impl.h
+@@ -65,6 +65,11 @@
+   // Returns the Profile for the specified |request_context|. Will return the
+   // global Profile if |request_context| is NULL.
+   static Profile* GetProfile(CefRefPtr<CefRequestContext> request_context);
++
++  // UI-thread, non-creating Profile lookup. Unlike GetProfile, does not CHECK
++  // a destroyed/uninitialized context and does not create a global context.
++  static Profile* GetProfileIfAlive(
++      CefRefPtr<CefRequestContext> request_context);
+
+   // Verify that the browser context can be directly accessed (e.g. on the UI
+   // thread and initialized).

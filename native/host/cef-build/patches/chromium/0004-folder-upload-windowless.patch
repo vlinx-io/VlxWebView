@@ -1,0 +1,52 @@
+diff --git a/chrome/browser/file_select_helper.cc b/chrome/browser/file_select_helper.cc
+--- a/chrome/browser/file_select_helper.cc
++++ b/chrome/browser/file_select_helper.cc
+@@ -4,6 +4,11 @@
+ 
+ #include "chrome/browser/file_select_helper.h"
+ 
++#include "cef/libcef/features/features.h"
++#if BUILDFLAG(ENABLE_CEF)
++#include "cef/libcef/browser/browser_host_base.h"  // nogncheck
++#endif
++
+ #include <stddef.h>
+ 
+ #include <algorithm>
+@@ -247,6 +252,20 @@
+     return;
+   }
+ 
++#if BUILDFLAG(ENABLE_CEF)
++  // vlxbrowser: a windowless (off-screen) browser has no window to host the
++  // tab-modal folder upload confirmation below, so it would never be answered
++  // and the upload would hang. The folder was chosen through the client's file
++  // dialog handler; treat that choice as the user's consent, as CEF already
++  // does for dialogs it starts itself.
++  if (!run_from_cef_) {
++    auto cef_browser = CefBrowserHostBase::GetBrowserForContents(web_contents_);
++    if (cef_browser && cef_browser->IsWindowless()) {
++      run_from_cef_ = true;
++    }
++  }
++#endif
++
+   // This entry needs to be cleaned up when this function is done.
+   std::unique_ptr<ActiveDirectoryEnumeration> entry =
+       std::move(directory_enumeration_);
+diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -1946,6 +1946,12 @@
+ 
+   if (safe_browsing_mode == 1) {
+     deps += [ "//chrome/browser/ui/webui/reset_password" ]
++  }
++
++  # CEF: file_select_helper.cc includes cef/libcef headers (vlxbrowser 0004).
++  if (enable_cef) {
++    configs += [ "//cef/libcef/features:config" ]
++    deps += [ "//cef/libcef/features:buildflags" ]
+   }
+ }
+ 

@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <!-- Sample: embed a browser inside an SWT window. -->
+  <groupId>io.vlinx.webview.samples</groupId>
+  <artifactId>swt-browser</artifactId>
+  <version>1.0</version>
+
+  <properties>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <maven.compiler.release>17</maven.compiler.release>
+    <vlx-webview.version>0.1.1-SNAPSHOT</vlx-webview.version>
+    <!-- Only macOS needs -XstartOnFirstThread (see mac-arm profile below); harmless placeholder elsewhere -->
+    <swt.jvm.arg>-Dswt.sample=true</swt.jvm.arg>
+  </properties>
+
+  <dependencies>
+    <!-- SWT integration; pulls in the platform-specific SWT artifact (e.g. org.eclipse.swt.cocoa.macosx.aarch64) -->
+    <dependency>
+      <groupId>io.vlinx.webview</groupId>
+      <artifactId>vlx-webview-swt</artifactId>
+      <version>${vlx-webview.version}</version>
+    </dependency>
+  </dependencies>
+
+  <!-- Native browser host artifacts split by platform, selected automatically by OS/arch -->
+  <profiles>
+    <profile>
+      <id>mac-arm</id>
+      <activation><os><family>mac</family><arch>aarch64</arch></os></activation>
+      <properties>
+        <!-- On macOS, SWT must run its UI event loop on the first thread -->
+        <swt.jvm.arg>-XstartOnFirstThread</swt.jvm.arg>
+      </properties>
+      <dependencies>
+        <dependency>
+          <groupId>io.vlinx.webview</groupId>
+          <artifactId>vlx-webview-mac-arm</artifactId>
+          <version>${vlx-webview.version}</version>
+        </dependency>
+      </dependencies>
+    </profile>
+    <profile>
+      <id>win64</id>
+      <activation><os><family>windows</family><arch>amd64</arch></os></activation>
+      <dependencies>
+        <dependency>
+          <groupId>io.vlinx.webview</groupId>
+          <artifactId>vlx-webview-win64</artifactId>
+          <version>${vlx-webview.version}</version>
+        </dependency>
+      </dependencies>
+    </profile>
+    <profile>
+      <id>linux64</id>
+      <activation><os><family>unix</family><name>Linux</name><arch>amd64</arch></os></activation>
+      <dependencies>
+        <dependency>
+          <groupId>io.vlinx.webview</groupId>
+          <artifactId>vlx-webview-linux64</artifactId>
+          <version>${vlx-webview.version}</version>
+        </dependency>
+      </dependencies>
+    </profile>
+  </profiles>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.13.0</version>
+      </plugin>
+      <plugin>
+        <!-- Run directly with: mvn compile exec:exec -->
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>exec-maven-plugin</artifactId>
+        <version>3.5.0</version>
+        <configuration>
+          <executable>java</executable>
+          <arguments>
+            <argument>${swt.jvm.arg}</argument>
+            <argument>-classpath</argument>
+            <classpath/>
+            <argument>samples.SwtBrowser</argument>
+          </arguments>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>

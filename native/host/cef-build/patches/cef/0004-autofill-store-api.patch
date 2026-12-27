@@ -1,0 +1,1113 @@
+diff --git a/include/cef_autofill_store.h b/include/cef_autofill_store.h
+new file mode 100644
+--- /dev/null
++++ b/include/cef_autofill_store.h
+@@ -0,0 +1,255 @@
++// Copyright (c) 2026 The Chromium Embedded Framework Authors. All rights
++// reserved. Use of this source code is governed by a BSD-style license that
++// can be found in the LICENSE file.
++//
++// ---------------------------------------------------------------------------
++//
++// The contents of this file must follow a specific format in order to
++// support the CEF translator tool. See the translator.README.txt file in the
++// tools directory for more information.
++//
++
++#ifndef CEF_INCLUDE_CEF_AUTOFILL_STORE_H_
++#define CEF_INCLUDE_CEF_AUTOFILL_STORE_H_
++#pragma once
++
++#include "include/cef_api_hash.h"
++#include "include/cef_base.h"
++#include "include/cef_request_context.h"
++#include "include/cef_values.h"
++
++#if CEF_API_ADDED(CEF_EXPERIMENTAL)
++
++// Version 2 distinguishes a successful empty query from a failed query.
++// This header contract requires the matching generated wrappers and library.
++#define VLX_CEF_AUTOFILL_QUERY_RESULT_VERSION 2
++#define VLX_CEF_AUTOFILL_MUTATION_RESULT_VERSION 1
++
++///
++/// Callback interface for asynchronous password record retrieval.
++///
++/*--cef(source=client,added=EXPERIMENTAL)--*/
++class CefPasswordRecordsCallback : public virtual CefBaseRefCounted {
++ public:
++  ///
++  /// Called on the browser process UI thread with the requested records. Each
++  /// list entry is a dictionary with the "url", "login" and "blocked" keys.
++  /// The stored password itself is never exposed. A non-NULL list, including an
++  /// empty list, is a successful query. NULL indicates an unavailable backend
++  /// or a failed query; it must not be treated as an empty successful result.
++  ///
++  /*--cef(optional_param=records)--*/
++  virtual void OnPasswordRecords(CefRefPtr<CefListValue> records) = 0;
++};
++
++///
++/// Callback interface for an explicit password mutation.
++///
++/*--cef(source=client,added=EXPERIMENTAL)--*/
++class CefPasswordMutationCallback : public virtual CefBaseRefCounted {
++ public:
++  ///
++  /// Called once on the browser process UI thread. True means the backend
++  /// processed this mutation without an error, including a valid no-op.
++  /// False indicates invalid input, an unavailable backend, a backend error,
++  /// or Profile shutdown before completion. This does not promise fsync or
++  /// persistence after restart. Already queued transactions are not rolled back.
++  ///
++  /*--cef()--*/
++  virtual void OnComplete(bool success) = 0;
++};
++
++///
++/// Provides access to the data that Chromium's autofill component stores for a
++/// request context (browsing profile): address profiles, credit cards and
++/// saved logins.
++///
++/// Records are passed as dictionaries so that the set of fields can grow
++/// without changing this interface.
++///
++/// Address profile keys: "guid" (read only), "full_name", "email",
++/// "company_name", "phone_number", "street_address", "city",
++/// "dependent_locality", "state", "zip", "country_code".
++///
++/// Credit card keys: "guid" (read only), "cardholder", "number",
++/// "expiration_month" (int), "expiration_year" (int), "network" (read only).
++///
++/// Password record keys: "url", "login", "blocked" (bool), plus "password"
++/// which may only be written.
++///
++/// The methods of this class may only be called on the browser process UI
++/// thread.
++///
++/*--cef(source=library,added=EXPERIMENTAL)--*/
++class CefAutofillStore : public virtual CefBaseRefCounted {
++ public:
++  ///
++  /// Returns the linked library's password query result contract version.
++  /// Version 2 reports backend failures with a NULL records list. Consumers
++  /// must verify the library capability before relying on that distinction.
++  /// This method may be called on any thread.
++  ///
++  /*--cef()--*/
++  static int GetQueryResultVersion();
++
++  ///
++  /// Returns the linked library's per-request password mutation capability.
++  /// Version 1 supports the four Async methods below and their actual backend
++  /// success/error callbacks. This method may be called on any thread.
++  ///
++  /*--cef()--*/
++  static int GetMutationResultVersion();
++
++  ///
++  /// Returns the autofill store for |request_context|, or NULL if the context
++  /// is invalid or this method is called from the wrong thread. Pass NULL for
++  /// |request_context| to use the global request context.
++  ///
++  /*--cef(optional_param=request_context)--*/
++  static CefRefPtr<CefAutofillStore> GetForContext(
++      CefRefPtr<CefRequestContext> request_context);
++
++  ///
++  /// Returns all stored address profiles.
++  ///
++  /*--cef()--*/
++  virtual CefRefPtr<CefListValue> GetUserDataProfiles() = 0;
++
++  ///
++  /// Stores |profile| and returns its GUID, or an empty string on failure.
++  ///
++  /*--cef()--*/
++  virtual CefString AddUserDataProfile(
++      CefRefPtr<CefDictionaryValue> profile) = 0;
++
++  ///
++  /// Removes the address profile with the given |guid|. Returns false if no
++  /// such profile exists.
++  ///
++  /*--cef()--*/
++  virtual bool RemoveUserDataProfile(const CefString& guid) = 0;
++
++  ///
++  /// Removes all stored address profiles.
++  ///
++  /*--cef()--*/
++  virtual void ClearUserDataProfiles() = 0;
++
++  ///
++  /// Returns all locally stored credit cards. Server cards are not included
++  /// because their numbers are not available locally.
++  ///
++  /*--cef()--*/
++  virtual CefRefPtr<CefListValue> GetCreditCards() = 0;
++
++  ///
++  /// Stores |card| and returns its GUID, or an empty string on failure.
++  ///
++  /*--cef()--*/
++  virtual CefString AddCreditCard(CefRefPtr<CefDictionaryValue> card) = 0;
++
++  ///
++  /// Removes the credit card with the given |guid|. Returns false if no such
++  /// card exists.
++  ///
++  /*--cef()--*/
++  virtual bool RemoveCreditCard(const CefString& guid) = 0;
++
++  ///
++  /// Removes all locally stored credit cards.
++  ///
++  /*--cef()--*/
++  virtual void ClearCreditCards() = 0;
++
++  ///
++  /// Requests all password records. |callback| will be executed asynchronously
++  /// on the browser process UI thread.
++  ///
++  /*--cef()--*/
++  virtual void GetPasswordRecords(
++      CefRefPtr<CefPasswordRecordsCallback> callback) = 0;
++
++  ///
++  /// Enqueues a password record. Returns false for invalid input or an
++  /// unavailable backend; true is admission only, not backend completion.
++  /// A saved record requires a valid URL, login and non-empty password. A
++  /// blocked record ignores login/password and stores both fields as empty.
++  ///
++  /*--cef()--*/
++  virtual bool AddPasswordRecord(CefRefPtr<CefDictionaryValue> record) = 0;
++
++  ///
++  /// Removes the password record for |url| and |login|.
++  ///
++  /*--cef()--*/
++  virtual void RemovePasswordRecord(const CefString& url,
++                                    const CefString& login) = 0;
++
++  ///
++  /// Removes every password record stored for |url|.
++  ///
++  /*--cef()--*/
++  virtual void RemovePasswordRecordsByUrl(const CefString& url) = 0;
++
++  ///
++  /// Removes all password records. When |begin| and |end| are both zero every
++  /// record is removed, otherwise only records created within that range of
++  /// seconds since the Unix epoch are removed.
++  ///
++  /*--cef()--*/
++  virtual void ClearPasswordRecords(double begin, double end) = 0;
++
++  ///
++  /// Adds a password record and reports this request's actual backend result.
++  /// The input rules are the same as AddPasswordRecord. Verify the matching
++  /// library's mutation capability before using any Async method.
++  ///
++  /*--cef(optional_param=record)--*/
++  virtual void AddPasswordRecordAsync(
++      CefRefPtr<CefDictionaryValue> record,
++      CefRefPtr<CefPasswordMutationCallback> callback) = 0;
++
++  ///
++  /// Removes all records matching the exact URL and login. The callback runs
++  /// after the query and all matched backend deletions finish. A successful
++  /// query with no matching records is a successful no-op.
++  ///
++  /*--cef()--*/
++  virtual void RemovePasswordRecordAsync(
++      const CefString& url,
++      const CefString& login,
++      CefRefPtr<CefPasswordMutationCallback> callback) = 0;
++
++  ///
++  /// Removes records matching the exact URL, with the same completion/no-op
++  /// semantics as RemovePasswordRecordAsync.
++  ///
++  /*--cef()--*/
++  virtual void RemovePasswordRecordsByUrlAsync(
++      const CefString& url,
++      CefRefPtr<CefPasswordMutationCallback> callback) = 0;
++
++  ///
++  /// Removes records in the creation-time range used by ClearPasswordRecords
++  /// and reports the backend result. Invalid/non-finite ranges fail without
++  /// enqueueing a mutation.
++  ///
++  /*--cef()--*/
++  virtual void ClearPasswordRecordsAsync(
++      double begin,
++      double end,
++      CefRefPtr<CefPasswordMutationCallback> callback) = 0;
++
++  ///
++  /// Returns true once the address and credit card data of this profile has
++  /// been loaded from its database. The data loads asynchronously after the
++  /// profile opens; until then GetUserDataProfiles() and GetCreditCards()
++  /// return empty lists that do not mean the profile has no data.
++  ///
++  /*--cef()--*/
++  virtual bool IsDataLoaded() = 0;
++};
++
++#endif  // CEF_API_ADDED(CEF_EXPERIMENTAL)
++
++#endif  // CEF_INCLUDE_CEF_AUTOFILL_STORE_H_
+diff --git a/libcef/browser/autofill_store_impl.cc b/libcef/browser/autofill_store_impl.cc
+new file mode 100644
+--- /dev/null
++++ b/libcef/browser/autofill_store_impl.cc
+@@ -0,0 +1,775 @@
++// Copyright (c) 2026 The Chromium Embedded Framework Authors. All rights
++// reserved. Use of this source code is governed by a BSD-style license that can
++// be found in the LICENSE file.
++
++#include "cef/libcef/browser/autofill_store_impl.h"
++
++#include <algorithm>
++#include <cmath>
++#include <map>
++#include <optional>
++#include <memory>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++#include "base/barrier_callback.h"
++#include "base/functional/bind.h"
++#include "base/location.h"
++#include "base/memory/weak_ptr.h"
++#include "base/strings/string_number_conversions.h"
++#include "base/strings/utf_string_conversions.h"
++#include "base/time/time.h"
++#include "cef/libcef/browser/request_context_impl.h"
++#include "cef/libcef/browser/thread_util.h"
++#include "cef/libcef/common/api_version_util.h"
++#include "cef/libcef/common/values_impl.h"
++#include "chrome/browser/autofill/personal_data_manager_factory.h"
++#include "chrome/browser/password_manager/factories/profile_password_store_factory.h"
++#include "chrome/browser/profiles/profile.h"
++#include "components/autofill/core/browser/country_type.h"
++#include "components/autofill/core/browser/data_manager/addresses/address_data_manager.h"
++#include "components/autofill/core/browser/data_manager/payments/payments_data_manager.h"
++#include "components/autofill/core/browser/data_manager/personal_data_manager.h"
++#include "components/autofill/core/browser/data_model/addresses/autofill_profile.h"
++#include "components/autofill/core/browser/data_model/payments/credit_card.h"
++#include "components/autofill/core/browser/field_types.h"
++#include "components/keyed_service/core/service_access_type.h"
++#include "components/password_manager/core/browser/password_form.h"
++#include "components/password_manager/core/browser/password_store/password_store_interface.h"
++#include "components/password_manager/core/browser/password_store/stored_credential.h"
++#include "url/gurl.h"
++
++namespace {
++
++// -- Conversion between dictionaries and Chromium data models ----------------
++
++std::u16string GetString16(CefRefPtr<CefDictionaryValue> dict,
++                           const char* key) {
++  if (!dict || !dict->HasKey(key)) {
++    return std::u16string();
++  }
++  return base::UTF8ToUTF16(dict->GetString(key).ToString());
++}
++
++std::string GetString8(CefRefPtr<CefDictionaryValue> dict, const char* key) {
++  if (!dict || !dict->HasKey(key)) {
++    return std::string();
++  }
++  return dict->GetString(key).ToString();
++}
++
++void SetIfNotEmpty(CefRefPtr<CefDictionaryValue> dict,
++                   const char* key,
++                   const std::u16string& value) {
++  if (!value.empty()) {
++    dict->SetString(key, base::UTF16ToUTF8(value));
++  }
++}
++
++// Chromium stores address components by FieldType; this table maps them to
++// dictionary keys. Order among these fields does not matter, except country
++// code must be set first because Chromium's address hierarchy is country-based.
++struct AddressField {
++  const char* key;
++  autofill::FieldType type;
++};
++
++constexpr AddressField kAddressFields[] = {
++    {"full_name", autofill::NAME_FULL},
++    {"email", autofill::EMAIL_ADDRESS},
++    {"company_name", autofill::COMPANY_NAME},
++    {"phone_number", autofill::PHONE_HOME_WHOLE_NUMBER},
++    {"street_address", autofill::ADDRESS_HOME_STREET_ADDRESS},
++    {"city", autofill::ADDRESS_HOME_CITY},
++    {"dependent_locality", autofill::ADDRESS_HOME_DEPENDENT_LOCALITY},
++    {"state", autofill::ADDRESS_HOME_STATE},
++    {"zip", autofill::ADDRESS_HOME_ZIP},
++};
++
++CefRefPtr<CefDictionaryValue> ToDictionary(
++    const autofill::AutofillProfile& profile) {
++  CefRefPtr<CefDictionaryValue> dict = CefDictionaryValue::Create();
++  dict->SetString("guid", profile.guid());
++  for (const AddressField& field : kAddressFields) {
++    SetIfNotEmpty(dict, field.key, profile.GetRawInfo(field.type));
++  }
++  SetIfNotEmpty(dict, "country_code",
++                profile.GetRawInfo(autofill::ADDRESS_HOME_COUNTRY));
++  return dict;
++}
++
++CefRefPtr<CefDictionaryValue> ToDictionary(const autofill::CreditCard& card) {
++  CefRefPtr<CefDictionaryValue> dict = CefDictionaryValue::Create();
++  dict->SetString("guid", card.guid());
++  SetIfNotEmpty(dict, "cardholder",
++                card.GetRawInfo(autofill::CREDIT_CARD_NAME_FULL));
++  SetIfNotEmpty(dict, "number", card.GetRawInfo(autofill::CREDIT_CARD_NUMBER));
++  dict->SetInt("expiration_month", card.expiration_month());
++  dict->SetInt("expiration_year", card.expiration_year());
++  dict->SetString("network", card.network());
++  return dict;
++}
++
++autofill::PersonalDataManager* GetDataManager(Profile* profile) {
++  if (!profile || profile->ShutdownStarted()) {
++    return nullptr;
++  }
++  return autofill::PersonalDataManagerFactory::GetForBrowserContext(profile);
++}
++
++scoped_refptr<password_manager::PasswordStoreInterface> GetPasswordStore(
++    Profile* profile) {
++  if (!profile || profile->ShutdownStarted()) {
++    return nullptr;
++  }
++  return ProfilePasswordStoreFactory::GetForProfile(
++      profile, ServiceAccessType::EXPLICIT_ACCESS);
++}
++
++// Each consumer is owned by its CEF store until a result or Profile teardown.
++// Its weak pointer prevents a backend completion from reaching a deleted owner.
++class ScopedLoginsFetcher {
++ public:
++  using Handler = base::OnceCallback<void(
++      scoped_refptr<password_manager::PasswordStoreInterface> store,
++      std::vector<password_manager::StoredCredential> logins,
++      bool succeeded)>;
++
++  ScopedLoginsFetcher(
++      scoped_refptr<password_manager::PasswordStoreInterface> store,
++      Handler handler,
++      Handler completion,
++      CefRefPtr<CefAutofillStoreImpl> keep_alive)
++      : store_(std::move(store)),
++        handler_(std::move(handler)),
++        completion_(std::move(completion)),
++        keep_alive_(std::move(keep_alive)) {}
++  ~ScopedLoginsFetcher() = default;
++
++  void Start() {
++    store_->GetAllLoginsWithResult(base::BindOnce(
++        &ScopedLoginsFetcher::OnResults, weak_factory_.GetWeakPtr()));
++  }
++  Handler TakeHandler() { return std::move(handler_); }
++  scoped_refptr<password_manager::PasswordStoreInterface> store() {
++    return store_;
++  }
++  CefRefPtr<CefAutofillStoreImpl> keep_alive() { return keep_alive_; }
++
++  void OnResults(std::vector<password_manager::StoredCredential> logins,
++                 bool succeeded) {
++    // Completion removes this consumer. Do not access members afterward.
++    std::move(completion_).Run(store_, std::move(logins), succeeded);
++  }
++
++ private:
++  scoped_refptr<password_manager::PasswordStoreInterface> store_;
++  Handler handler_;
++  Handler completion_;
++  CefRefPtr<CefAutofillStoreImpl> keep_alive_;
++  base::WeakPtrFactory<ScopedLoginsFetcher> weak_factory_{this};
++};
++
++void DeliverRecords(
++    CefRefPtr<CefPasswordRecordsCallback> callback,
++    scoped_refptr<password_manager::PasswordStoreInterface> store,
++    std::vector<password_manager::StoredCredential> logins,
++    bool succeeded) {
++  if (!succeeded) {
++    callback->OnPasswordRecords(nullptr);
++    return;
++  }
++  CefRefPtr<CefListValue> list = CefListValue::Create();
++  size_t index = 0;
++  for (const auto& login : logins) {
++    CefRefPtr<CefDictionaryValue> dict = CefDictionaryValue::Create();
++    dict->SetString("url", login.url.spec());
++    dict->SetString("login", base::UTF16ToUTF8(login.username_value));
++    dict->SetBool("blocked", login.blocked_by_user);
++    // Never expose plaintext passwords in returned password records.
++    list->SetDictionary(index++, dict);
++  }
++  callback->OnPasswordRecords(list);
++}
++
++std::optional<password_manager::StoredCredential> MakeCredential(
++    CefRefPtr<CefDictionaryValue> record) {
++  if (!record) {
++    return std::nullopt;
++  }
++  const GURL url(GetString8(record, "url"));
++  const bool blocked = record->HasKey("blocked") && record->GetBool("blocked");
++  auto login = GetString16(record, "login");
++  auto password = GetString16(record, "password");
++  if (!url.is_valid() || (!blocked && (login.empty() || password.empty()))) {
++    return std::nullopt;
++  }
++  password_manager::StoredCredential credential;
++  credential.url = url;
++  credential.signon_realm = url.DeprecatedGetOriginAsURL().spec();
++  // Upstream AddLogins requires both fields empty for a blocklist entry.
++  if (!blocked) {
++    credential.username_value = std::move(login);
++    credential.password_value = std::move(password);
++  }
++  credential.blocked_by_user = blocked;
++  credential.date_created = base::Time::Now();
++  credential.in_store = password_manager::PasswordForm::Store::kProfileStore;
++  return credential;
++}
++
++void RemoveMatchingWithResult(
++    base::RepeatingCallback<bool(const password_manager::StoredCredential&)> matcher,
++    base::RepeatingCallback<bool()> active,
++    base::OnceCallback<void(bool)> completion,
++    scoped_refptr<password_manager::PasswordStoreInterface> store,
++    std::vector<password_manager::StoredCredential> logins,
++    bool succeeded) {
++  if (!succeeded || !active.Run()) {
++    std::move(completion).Run(false);
++    return;
++  }
++  std::vector<password_manager::StoredCredential> matches;
++  for (auto& login : logins) {
++    if (matcher.Run(login)) {
++      matches.push_back(std::move(login));
++    }
++  }
++  if (matches.empty()) {
++    std::move(completion).Run(true);
++    return;
++  }
++  auto barrier = base::BarrierCallback<bool>(
++      matches.size(), base::BindOnce(
++          [](base::OnceCallback<void(bool)> done, std::vector<bool> results) {
++            std::move(done).Run(std::all_of(results.begin(), results.end(),
++                                          [](bool result) { return result; }));
++          }, std::move(completion)));
++  for (const auto& login : matches) {
++    // A shutdown/terminal can happen inside a synchronous completion. Do not
++    // enqueue the remaining records through a revoked Profile.
++    if (!active.Run()) {
++      barrier.Run(false);
++      continue;
++    }
++    store->RemoveLoginWithResult(FROM_HERE, login, barrier);
++  }
++}
++
++// Removes every stored credential for which |matcher| returns true.
++void RemoveMatching(
++    base::RepeatingCallback<bool(const password_manager::StoredCredential&)>
++        matcher,
++    scoped_refptr<password_manager::PasswordStoreInterface> store,
++    std::vector<password_manager::StoredCredential> logins,
++    bool succeeded) {
++  if (!succeeded) {
++    return;
++  }
++  for (const auto& login : logins) {
++    if (matcher.Run(login)) {
++      store->RemoveLogin(FROM_HERE, login);
++    }
++  }
++}
++
++}  // namespace
++
++class CefAutofillStoreImpl::PendingRequests {
++ public:
++  ~PendingRequests() { Cancel(); }
++
++  void Start(CefAutofillStoreImpl* owner,
++             scoped_refptr<password_manager::PasswordStoreInterface> store,
++             ScopedLoginsFetcher::Handler handler) {
++    CEF_REQUIRE_UIT();
++    const uint64_t id = ++next_id_;
++    auto fetcher = std::make_unique<ScopedLoginsFetcher>(
++        store, std::move(handler),
++        base::BindOnce(&PendingRequests::Complete, weak_factory_.GetWeakPtr(), id),
++        CefRefPtr<CefAutofillStoreImpl>(owner));
++    auto* pending = fetcher.get();
++    requests_.emplace(id, std::move(fetcher));
++    pending->Start();
++  }
++
++  uint64_t RegisterMutation(CefAutofillStoreImpl* owner,
++                            CefRefPtr<CefPasswordMutationCallback> callback) {
++    CEF_REQUIRE_UIT();
++    const uint64_t id = ++next_id_;
++    mutations_.emplace(id, Mutation{std::move(callback),
++                                  CefRefPtr<CefAutofillStoreImpl>(owner)});
++    return id;
++  }
++
++  base::OnceCallback<void(bool)> MutationCompletion(uint64_t id) {
++    return base::BindOnce(&PendingRequests::CompleteMutation,
++                          weak_factory_.GetWeakPtr(), id);
++  }
++
++  base::RepeatingCallback<bool()> MutationActive(uint64_t id) {
++    return base::BindRepeating(
++        [](base::WeakPtr<PendingRequests> pending, uint64_t request_id) {
++          return pending && pending->IsMutationActive(request_id);
++        }, weak_factory_.GetWeakPtr(), id);
++  }
++
++  void Cancel() {
++    CEF_REQUIRE_UIT();
++    weak_factory_.InvalidateWeakPtrs();
++    auto requests = std::exchange(requests_, {});
++    auto mutations = std::exchange(mutations_, {});
++    for (auto& [id, fetcher] : requests) {
++      auto store = fetcher->store();
++      auto keep_alive = fetcher->keep_alive();
++      auto handler = fetcher->TakeHandler();
++      // Destroy the consumer's weak pointer before publishing failure.
++      fetcher.reset();
++      std::move(handler).Run(std::move(store), {}, false);
++    }
++    for (auto& [id, mutation] : mutations) {
++      mutation.callback->OnComplete(false);
++    }
++  }
++
++ private:
++  struct Mutation {
++    CefRefPtr<CefPasswordMutationCallback> callback;
++    CefRefPtr<CefAutofillStoreImpl> keep_alive;
++  };
++
++  bool IsMutationActive(uint64_t id) {
++    auto entry = mutations_.find(id);
++    return entry != mutations_.end() && entry->second.keep_alive->profile_ &&
++           !entry->second.keep_alive->profile_->ShutdownStarted();
++  }
++
++  void CompleteMutation(uint64_t id, bool succeeded) {
++    CEF_REQUIRE_UIT();
++    auto entry = mutations_.find(id);
++    if (entry == mutations_.end()) {
++      return;
++    }
++    auto mutation = std::move(entry->second);
++    mutations_.erase(entry);
++    succeeded = succeeded && mutation.keep_alive->profile_ &&
++                !mutation.keep_alive->profile_->ShutdownStarted();
++    // Remove terminal ownership before callback code can close/reenter.
++    mutation.callback->OnComplete(succeeded);
++  }
++
++  void Complete(
++      uint64_t id,
++      scoped_refptr<password_manager::PasswordStoreInterface> store,
++      std::vector<password_manager::StoredCredential> logins,
++      bool succeeded) {
++    CEF_REQUIRE_UIT();
++    auto entry = requests_.find(id);
++    if (entry == requests_.end()) {
++      return;
++    }
++    auto fetcher = std::move(entry->second);
++    requests_.erase(entry);
++    auto keep_alive = fetcher->keep_alive();
++    auto handler = fetcher->TakeHandler();
++    fetcher.reset();
++    // NotifyWillBeDestroyed runs before Profile observers. A nested loop in
++    // another observer must not publish a late success or enqueue a deletion.
++    succeeded = succeeded && keep_alive->profile_ &&
++                !keep_alive->profile_->ShutdownStarted();
++    std::move(handler).Run(std::move(store), std::move(logins), succeeded);
++  }
++
++  uint64_t next_id_ = 0;
++  std::map<uint64_t, std::unique_ptr<ScopedLoginsFetcher>> requests_;
++  std::map<uint64_t, Mutation> mutations_;
++  base::WeakPtrFactory<PendingRequests> weak_factory_{this};
++};
++
++CefAutofillStoreImpl::CefAutofillStoreImpl(Profile* profile)
++    : profile_(profile), pending_requests_(std::make_unique<PendingRequests>()) {
++  CEF_REQUIRE_UIT();
++  profile_->AddObserver(this);
++}
++
++CefAutofillStoreImpl::~CefAutofillStoreImpl() {
++  CEF_REQUIRE_UIT();
++  if (profile_) {
++    profile_->RemoveObserver(this);
++  }
++}
++
++void CefAutofillStoreImpl::OnProfileWillBeDestroyed(Profile* profile) {
++  CEF_REQUIRE_UIT();
++  if (profile != profile_) {
++    return;
++  }
++  CefRefPtr<CefAutofillStoreImpl> keep_alive(this);
++  profile_->RemoveObserver(this);
++  profile_ = nullptr;
++  // Invalidate before callbacks can reenter; no late result can publish success
++  // or enqueue a removal after the actual Profile has begun destruction.
++  pending_requests_->Cancel();
++}
++
++// -- Addresses ---------------------------------------------------------------
++
++bool CefAutofillStoreImpl::IsDataLoaded() {
++  CEF_REQUIRE_UIT_RETURN(false);
++  autofill::PersonalDataManager* manager = GetDataManager(profile_);
++  return manager && manager->IsDataLoaded();
++}
++
++CefRefPtr<CefListValue> CefAutofillStoreImpl::GetUserDataProfiles() {
++  CEF_REQUIRE_UIT_RETURN(nullptr);
++  CefRefPtr<CefListValue> list = CefListValue::Create();
++  autofill::PersonalDataManager* manager = GetDataManager(profile_);
++  if (!manager) {
++    return list;
++  }
++  size_t index = 0;
++  for (const autofill::AutofillProfile* profile :
++       manager->address_data_manager().GetProfiles()) {
++    list->SetDictionary(index++, ToDictionary(*profile));
++  }
++  return list;
++}
++
++CefString CefAutofillStoreImpl::AddUserDataProfile(
++    CefRefPtr<CefDictionaryValue> profile) {
++  CEF_REQUIRE_UIT_RETURN(CefString());
++  autofill::PersonalDataManager* manager = GetDataManager(profile_);
++  if (!manager || !profile) {
++    return CefString();
++  }
++  std::string country = GetString8(profile, "country_code");
++  if (country.empty()) {
++    country = "US";
++  }
++  autofill::AutofillProfile entry{autofill::AddressCountryCode(country)};
++  for (const AddressField& field : kAddressFields) {
++    std::u16string value = GetString16(profile, field.key);
++    if (!value.empty()) {
++      entry.SetRawInfo(field.type, value);
++    }
++  }
++  manager->address_data_manager().AddProfile(entry);
++  return entry.guid();
++}
++
++bool CefAutofillStoreImpl::RemoveUserDataProfile(const CefString& guid) {
++  CEF_REQUIRE_UIT_RETURN(false);
++  autofill::PersonalDataManager* manager = GetDataManager(profile_);
++  if (!manager) {
++    return false;
++  }
++  const std::string id = guid;
++  if (!manager->address_data_manager().GetProfileByGUID(id)) {
++    return false;
++  }
++  manager->address_data_manager().RemoveProfile(id);
++  return true;
++}
++
++void CefAutofillStoreImpl::ClearUserDataProfiles() {
++  CEF_REQUIRE_UIT_RETURN_VOID();
++  autofill::PersonalDataManager* manager = GetDataManager(profile_);
++  if (!manager) {
++    return;
++  }
++  // Copy GUIDs before removing: GetProfiles() returns pointers owned by the
++  // manager, so mutating during iteration would touch destroyed objects.
++  std::vector<std::string> guids;
++  for (const autofill::AutofillProfile* entry :
++       manager->address_data_manager().GetProfiles()) {
++    guids.push_back(entry->guid());
++  }
++  for (const std::string& guid : guids) {
++    manager->address_data_manager().RemoveProfile(guid);
++  }
++}
++
++// -- Credit cards ------------------------------------------------------------
++
++CefRefPtr<CefListValue> CefAutofillStoreImpl::GetCreditCards() {
++  CEF_REQUIRE_UIT_RETURN(nullptr);
++  CefRefPtr<CefListValue> list = CefListValue::Create();
++  autofill::PersonalDataManager* manager = GetDataManager(profile_);
++  if (!manager) {
++    return list;
++  }
++  size_t index = 0;
++  for (const autofill::CreditCard* card :
++       manager->payments_data_manager().GetLocalCreditCards()) {
++    list->SetDictionary(index++, ToDictionary(*card));
++  }
++  return list;
++}
++
++CefString CefAutofillStoreImpl::AddCreditCard(
++    CefRefPtr<CefDictionaryValue> card) {
++  CEF_REQUIRE_UIT_RETURN(CefString());
++  autofill::PersonalDataManager* manager = GetDataManager(profile_);
++  if (!manager || !card) {
++    return CefString();
++  }
++  autofill::CreditCard entry;
++  std::u16string cardholder = GetString16(card, "cardholder");
++  if (!cardholder.empty()) {
++    entry.SetRawInfo(autofill::CREDIT_CARD_NAME_FULL, cardholder);
++  }
++  std::u16string number = GetString16(card, "number");
++  if (!number.empty()) {
++    entry.SetRawInfo(autofill::CREDIT_CARD_NUMBER, number);
++  }
++  if (card->HasKey("expiration_month")) {
++    entry.SetExpirationMonth(card->GetInt("expiration_month"));
++  }
++  if (card->HasKey("expiration_year")) {
++    entry.SetExpirationYear(card->GetInt("expiration_year"));
++  }
++  manager->payments_data_manager().AddCreditCard(entry);
++  return entry.guid();
++}
++
++bool CefAutofillStoreImpl::RemoveCreditCard(const CefString& guid) {
++  CEF_REQUIRE_UIT_RETURN(false);
++  autofill::PersonalDataManager* manager = GetDataManager(profile_);
++  if (!manager) {
++    return false;
++  }
++  const std::string id = guid;
++  bool found = false;
++  for (const autofill::CreditCard* card :
++       manager->payments_data_manager().GetLocalCreditCards()) {
++    if (card->guid() == id) {
++      found = true;
++      break;
++    }
++  }
++  if (!found) {
++    return false;
++  }
++  manager->payments_data_manager().RemoveByGUID(id);
++  return true;
++}
++
++void CefAutofillStoreImpl::ClearCreditCards() {
++  CEF_REQUIRE_UIT_RETURN_VOID();
++  autofill::PersonalDataManager* manager = GetDataManager(profile_);
++  if (!manager) {
++    return;
++  }
++  std::vector<std::string> guids;
++  for (const autofill::CreditCard* card :
++       manager->payments_data_manager().GetLocalCreditCards()) {
++    guids.push_back(card->guid());
++  }
++  for (const std::string& guid : guids) {
++    manager->payments_data_manager().RemoveByGUID(guid);
++  }
++}
++
++// -- Passwords ---------------------------------------------------------------
++
++void CefAutofillStoreImpl::GetPasswordRecords(
++    CefRefPtr<CefPasswordRecordsCallback> callback) {
++  CEF_REQUIRE_UIT_RETURN_VOID();
++  if (!callback) {
++    return;
++  }
++  auto store = GetPasswordStore(profile_);
++  if (!store) {
++    callback->OnPasswordRecords(nullptr);
++    return;
++  }
++  pending_requests_->Start(this, store,
++                           base::BindOnce(&DeliverRecords, callback));
++}
++
++bool CefAutofillStoreImpl::AddPasswordRecord(
++    CefRefPtr<CefDictionaryValue> record) {
++  CEF_REQUIRE_UIT_RETURN(false);
++  auto store = GetPasswordStore(profile_);
++  if (!store || !record) {
++    return false;
++  }
++  auto credential = MakeCredential(record);
++  if (!credential) {
++    return false;
++  }
++  store->AddLogin(std::move(*credential));
++  return true;
++}
++
++void CefAutofillStoreImpl::RemovePasswordRecord(const CefString& url,
++                                                const CefString& login) {
++  CEF_REQUIRE_UIT_RETURN_VOID();
++  auto store = GetPasswordStore(profile_);
++  if (!store) {
++    return;
++  }
++  const std::string target_url = url;
++  const std::u16string target_login = base::UTF8ToUTF16(login.ToString());
++  pending_requests_->Start(
++      this, store, base::BindOnce(
++                 &RemoveMatching,
++                 base::BindRepeating(
++                     [](const std::string& target_url,
++                        const std::u16string& target_login,
++                        const password_manager::StoredCredential& credential) {
++                       return credential.url.spec() == target_url &&
++                              credential.username_value == target_login;
++                     },
++                     target_url, target_login)));
++}
++
++void CefAutofillStoreImpl::RemovePasswordRecordsByUrl(const CefString& url) {
++  CEF_REQUIRE_UIT_RETURN_VOID();
++  auto store = GetPasswordStore(profile_);
++  if (!store) {
++    return;
++  }
++  const std::string target_url = url;
++  pending_requests_->Start(
++      this, store, base::BindOnce(
++                 &RemoveMatching,
++                 base::BindRepeating(
++                     [](const std::string& target_url,
++                        const password_manager::StoredCredential& credential) {
++                       return credential.url.spec() == target_url;
++                     },
++                     target_url)));
++}
++
++void CefAutofillStoreImpl::ClearPasswordRecords(double begin, double end) {
++  CEF_REQUIRE_UIT_RETURN_VOID();
++  auto store = GetPasswordStore(profile_);
++  if (!store) {
++    return;
++  }
++  // Zero for both bounds means all time: [Time(), Time::Max()).
++  const base::Time from =
++      begin == 0 ? base::Time() : base::Time::FromSecondsSinceUnixEpoch(begin);
++  const base::Time to = end == 0 ? base::Time::Max()
++                                 : base::Time::FromSecondsSinceUnixEpoch(end);
++  store->RemoveLoginsCreatedBetween(FROM_HERE, from, to);
++}
++
++void CefAutofillStoreImpl::AddPasswordRecordAsync(
++    CefRefPtr<CefDictionaryValue> record,
++    CefRefPtr<CefPasswordMutationCallback> callback) {
++  CEF_REQUIRE_UIT_RETURN_VOID();
++  if (!callback) {
++    return;
++  }
++  auto store = GetPasswordStore(profile_);
++  auto credential = MakeCredential(record);
++  if (!store || !credential) {
++    callback->OnComplete(false);
++    return;
++  }
++  const uint64_t id = pending_requests_->RegisterMutation(this, callback);
++  store->AddLoginWithResult(std::move(*credential),
++                            pending_requests_->MutationCompletion(id));
++}
++
++void CefAutofillStoreImpl::RemovePasswordRecordAsync(
++    const CefString& url,
++    const CefString& login,
++    CefRefPtr<CefPasswordMutationCallback> callback) {
++  CEF_REQUIRE_UIT_RETURN_VOID();
++  if (!callback) {
++    return;
++  }
++  auto store = GetPasswordStore(profile_);
++  if (!store || !GURL(url.ToString()).is_valid()) {
++    callback->OnComplete(false);
++    return;
++  }
++  const uint64_t id = pending_requests_->RegisterMutation(this, callback);
++  pending_requests_->Start(this, store, base::BindOnce(
++      &RemoveMatchingWithResult,
++      base::BindRepeating(
++          [](const std::string& target_url, const std::u16string& target_login,
++             const password_manager::StoredCredential& credential) {
++            return credential.url.spec() == target_url &&
++                   credential.username_value == target_login;
++          }, url.ToString(), base::UTF8ToUTF16(login.ToString())),
++      pending_requests_->MutationActive(id),
++      pending_requests_->MutationCompletion(id)));
++}
++
++void CefAutofillStoreImpl::RemovePasswordRecordsByUrlAsync(
++    const CefString& url, CefRefPtr<CefPasswordMutationCallback> callback) {
++  CEF_REQUIRE_UIT_RETURN_VOID();
++  if (!callback) {
++    return;
++  }
++  auto store = GetPasswordStore(profile_);
++  if (!store || !GURL(url.ToString()).is_valid()) {
++    callback->OnComplete(false);
++    return;
++  }
++  const uint64_t id = pending_requests_->RegisterMutation(this, callback);
++  pending_requests_->Start(this, store, base::BindOnce(
++      &RemoveMatchingWithResult,
++      base::BindRepeating(
++          [](const std::string& target_url,
++             const password_manager::StoredCredential& credential) {
++            return credential.url.spec() == target_url;
++          }, url.ToString()),
++      pending_requests_->MutationActive(id),
++      pending_requests_->MutationCompletion(id)));
++}
++
++void CefAutofillStoreImpl::ClearPasswordRecordsAsync(
++    double begin, double end, CefRefPtr<CefPasswordMutationCallback> callback) {
++  CEF_REQUIRE_UIT_RETURN_VOID();
++  if (!callback) {
++    return;
++  }
++  auto store = GetPasswordStore(profile_);
++  if (!store || !std::isfinite(begin) || !std::isfinite(end)) {
++    callback->OnComplete(false);
++    return;
++  }
++  const base::Time from =
++      begin == 0 ? base::Time() : base::Time::FromSecondsSinceUnixEpoch(begin);
++  const base::Time to =
++      end == 0 ? base::Time::Max() : base::Time::FromSecondsSinceUnixEpoch(end);
++  if (from >= to) {
++    callback->OnComplete(false);
++    return;
++  }
++  const uint64_t id = pending_requests_->RegisterMutation(this, callback);
++  store->RemoveLoginsCreatedBetweenWithResult(
++      FROM_HERE, from, to, pending_requests_->MutationCompletion(id));
++}
++
++// static
++int CefAutofillStore::GetMutationResultVersion() {
++  CEF_API_REQUIRE_ADDED(CEF_EXPERIMENTAL);
++  return VLX_CEF_AUTOFILL_MUTATION_RESULT_VERSION;
++}
++
++// static
++int CefAutofillStore::GetQueryResultVersion() {
++  CEF_API_REQUIRE_ADDED(CEF_EXPERIMENTAL);
++  return VLX_CEF_AUTOFILL_QUERY_RESULT_VERSION;
++}
++
++// static
++CefRefPtr<CefAutofillStore> CefAutofillStore::GetForContext(
++    CefRefPtr<CefRequestContext> request_context) {
++  CEF_API_REQUIRE_ADDED(CEF_EXPERIMENTAL);
++  CEF_REQUIRE_UIT_RETURN(nullptr);
++
++  Profile* profile = CefRequestContextImpl::GetProfileIfAlive(request_context);
++  if (!profile) {
++    return nullptr;
++  }
++  return new CefAutofillStoreImpl(profile);
++}
+diff --git a/libcef/browser/autofill_store_impl.h b/libcef/browser/autofill_store_impl.h
+new file mode 100644
+--- /dev/null
++++ b/libcef/browser/autofill_store_impl.h
+@@ -0,0 +1,68 @@
++// Copyright (c) 2026 The Chromium Embedded Framework Authors. All rights
++// reserved. Use of this source code is governed by a BSD-style license that can
++// be found in the LICENSE file.
++
++#ifndef CEF_LIBCEF_BROWSER_AUTOFILL_STORE_IMPL_H_
++#define CEF_LIBCEF_BROWSER_AUTOFILL_STORE_IMPL_H_
++#pragma once
++
++#include <memory>
++
++#include "base/memory/raw_ptr.h"
++#include "cef/include/cef_autofill_store.h"
++#include "cef/libcef/browser/thread_util.h"
++#include "chrome/browser/profiles/profile_observer.h"
++
++class Profile;
++
++class CefAutofillStoreImpl : public CefAutofillStore, public ProfileObserver {
++ public:
++  explicit CefAutofillStoreImpl(Profile* profile);
++  ~CefAutofillStoreImpl() override;
++
++  CefAutofillStoreImpl(const CefAutofillStoreImpl&) = delete;
++  CefAutofillStoreImpl& operator=(const CefAutofillStoreImpl&) = delete;
++
++  // CefAutofillStore methods:
++  CefRefPtr<CefListValue> GetUserDataProfiles() override;
++  CefString AddUserDataProfile(CefRefPtr<CefDictionaryValue> profile) override;
++  bool RemoveUserDataProfile(const CefString& guid) override;
++  void ClearUserDataProfiles() override;
++  CefRefPtr<CefListValue> GetCreditCards() override;
++  CefString AddCreditCard(CefRefPtr<CefDictionaryValue> card) override;
++  bool RemoveCreditCard(const CefString& guid) override;
++  void ClearCreditCards() override;
++  void GetPasswordRecords(
++      CefRefPtr<CefPasswordRecordsCallback> callback) override;
++  bool AddPasswordRecord(CefRefPtr<CefDictionaryValue> record) override;
++  void RemovePasswordRecord(const CefString& url,
++                            const CefString& login) override;
++  void RemovePasswordRecordsByUrl(const CefString& url) override;
++  void ClearPasswordRecords(double begin, double end) override;
++  void AddPasswordRecordAsync(
++      CefRefPtr<CefDictionaryValue> record,
++      CefRefPtr<CefPasswordMutationCallback> callback) override;
++  void RemovePasswordRecordAsync(
++      const CefString& url,
++      const CefString& login,
++      CefRefPtr<CefPasswordMutationCallback> callback) override;
++  void RemovePasswordRecordsByUrlAsync(
++      const CefString& url,
++      CefRefPtr<CefPasswordMutationCallback> callback) override;
++  void ClearPasswordRecordsAsync(
++      double begin,
++      double end,
++      CefRefPtr<CefPasswordMutationCallback> callback) override;
++  bool IsDataLoaded() override;
++
++ private:
++  class PendingRequests;
++  void OnProfileWillBeDestroyed(Profile* profile) override;
++
++  raw_ptr<Profile> profile_;
++  std::unique_ptr<PendingRequests> pending_requests_;
++
++  IMPLEMENT_REFCOUNTING_DELETE_ON_UIT(CefAutofillStoreImpl);
++};
++
++#endif  // CEF_LIBCEF_BROWSER_AUTOFILL_STORE_IMPL_H_

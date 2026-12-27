@@ -1,0 +1,363 @@
+diff --git a/include/cef_extension_manager.h b/include/cef_extension_manager.h
+new file mode 100644
+index 000000000..a754f93e7
+--- /dev/null
++++ b/include/cef_extension_manager.h
+@@ -0,0 +1,97 @@
++// Copyright (c) 2026 The Chromium Embedded Framework Authors. All rights
++// reserved. Use of this source code is governed by a BSD-style license that
++// can be found in the LICENSE file.
++//
++// ---------------------------------------------------------------------------
++//
++// The contents of this file must follow a specific format in order to
++// support the CEF translator tool. See the translator.README.txt file in the
++// tools directory for more information.
++//
++
++#ifndef CEF_INCLUDE_CEF_EXTENSION_MANAGER_H_
++#define CEF_INCLUDE_CEF_EXTENSION_MANAGER_H_
++#pragma once
++
++#include "include/cef_api_hash.h"
++#include "include/cef_base.h"
++#include "include/cef_request_context.h"
++#include "include/cef_values.h"
++
++#if CEF_API_ADDED(CEF_EXPERIMENTAL)
++
++///
++/// Callback interface for extension installation results.
++///
++/*--cef(source=client,added=EXPERIMENTAL)--*/
++class CefExtensionInstallCallback : public virtual CefBaseRefCounted {
++ public:
++  ///
++  /// Called on the browser process UI thread when installation finishes.
++  /// |extension_id| is set on success and |error| describes the failure
++  /// otherwise.
++  ///
++  /*--cef(optional_param=extension_id,optional_param=error)--*/
++  virtual void OnExtensionInstalled(bool success,
++                                    const CefString& extension_id,
++                                    const CefString& error) = 0;
++};
++
++///
++/// Provides access to the Chrome extensions installed in a request context
++/// (browsing profile).
++///
++/// Only loading extensions and running their content scripts is supported.
++/// The browser action toolbar, extension popups and extension context menu
++/// items are user interface features of the Chrome browser and have no
++/// equivalent here.
++///
++/// The methods of this class may only be called on the browser process UI
++/// thread.
++///
++/*--cef(source=library,added=EXPERIMENTAL)--*/
++class CefExtensionManager : public virtual CefBaseRefCounted {
++ public:
++  ///
++  /// Returns the extension manager for |request_context|, or NULL if the
++  /// context is invalid or this method is called from the wrong thread. Pass
++  /// NULL for |request_context| to use the global request context.
++  ///
++  /*--cef(optional_param=request_context)--*/
++  static CefRefPtr<CefExtensionManager> GetForContext(
++      CefRefPtr<CefRequestContext> request_context);
++
++  ///
++  /// Returns the installed extensions. Each list entry is a dictionary with
++  /// the "id", "name", "version", "description", "enabled" and "path" keys.
++  ///
++  /*--cef()--*/
++  virtual CefRefPtr<CefListValue> GetExtensions() = 0;
++
++  ///
++  /// Installs the extension at |path|, which may be either a packed .crx file
++  /// or a directory holding an unpacked extension. |callback| will be executed
++  /// asynchronously on the browser process UI thread.
++  ///
++  /*--cef()--*/
++  virtual void Install(const CefString& path,
++                       CefRefPtr<CefExtensionInstallCallback> callback) = 0;
++
++  ///
++  /// Uninstalls the extension with the given |extension_id|. Returns false if
++  /// no such extension exists or it cannot be uninstalled.
++  ///
++  /*--cef()--*/
++  virtual bool Uninstall(const CefString& extension_id) = 0;
++
++  ///
++  /// Enables or disables the extension with the given |extension_id|. Returns
++  /// false if no such extension exists.
++  ///
++  /*--cef()--*/
++  virtual bool SetEnabled(const CefString& extension_id, bool enabled) = 0;
++};
++
++#endif  // CEF_API_ADDED(CEF_EXPERIMENTAL)
++
++#endif  // CEF_INCLUDE_CEF_EXTENSION_MANAGER_H_
+diff --git a/libcef/browser/extension_manager_impl.cc b/libcef/browser/extension_manager_impl.cc
+new file mode 100644
+index 000000000..99398a4c3
+--- /dev/null
++++ b/libcef/browser/extension_manager_impl.cc
+@@ -0,0 +1,214 @@
++// Copyright (c) 2026 The Chromium Embedded Framework Authors. All rights
++// reserved. Use of this source code is governed by a BSD-style license that can
++// be found in the LICENSE file.
++
++#include "cef/libcef/browser/extension_manager_impl.h"
++
++#include <optional>
++#include <string>
++#include <utility>
++
++#include "base/files/file_path.h"
++#include "base/files/file_util.h"
++#include "base/functional/bind.h"
++#include "base/strings/utf_string_conversions.h"
++#include "base/task/thread_pool.h"
++#include "cef/libcef/browser/request_context_impl.h"
++#include "cef/libcef/browser/thread_util.h"
++#include "cef/libcef/common/api_version_util.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/extensions/extension_util.h"
++#include "extensions/browser/crx_file_info.h"
++#include "extensions/browser/crx_installer.h"
++#include "extensions/browser/disable_reason.h"
++#include "extensions/browser/extension_registrar.h"
++#include "extensions/browser/extension_registry.h"
++#include "extensions/browser/uninstall_reason.h"
++#include "extensions/browser/unpacked_installer.h"
++#include "extensions/common/extension.h"
++#include "extensions/common/extension_set.h"
++
++namespace {
++
++CefRefPtr<CefDictionaryValue> ToDictionary(
++    const extensions::Extension& extension,
++    bool enabled) {
++  CefRefPtr<CefDictionaryValue> dict = CefDictionaryValue::Create();
++  dict->SetString("id", extension.id());
++  dict->SetString("name", extension.name());
++  dict->SetString("version", extension.VersionString());
++  dict->SetString("path", extension.path().AsUTF8Unsafe());
++  dict->SetBool("enabled", enabled);
++  return dict;
++}
++
++void ReportFailure(CefRefPtr<CefExtensionInstallCallback> callback,
++                   const std::string& error) {
++  if (callback) {
++    callback->OnExtensionInstalled(false, CefString(), error);
++  }
++}
++
++// Callback for unpacked directory installation; null |extension| means failure.
++void OnUnpackedInstalled(CefRefPtr<CefExtensionInstallCallback> callback,
++                         const extensions::Extension* extension,
++                         const base::FilePath& path,
++                         const std::u16string& error) {
++  if (!callback) {
++    return;
++  }
++  if (extension) {
++    callback->OnExtensionInstalled(true, extension->id(), CefString());
++  } else {
++    callback->OnExtensionInstalled(false, CefString(),
++                                   base::UTF16ToUTF8(error));
++  }
++}
++
++// Callback for .crx installation. CrxInstaller only passes an optional error
++// to the callback; on success the installed Extension is read from |installer|.
++void OnCrxInstalled(CefRefPtr<CefExtensionInstallCallback> callback,
++                    scoped_refptr<extensions::CrxInstaller> installer,
++                    const std::optional<extensions::CrxInstallError>& error) {
++  if (!callback) {
++    return;
++  }
++  if (error.has_value()) {
++    callback->OnExtensionInstalled(false, CefString(),
++                                   base::UTF16ToUTF8(error->message()));
++    return;
++  }
++  const extensions::Extension* extension = installer->extension();
++  if (!extension) {
++    callback->OnExtensionInstalled(false, CefString(),
++                                   "Installation finished without an extension instance");
++    return;
++  }
++  callback->OnExtensionInstalled(true, extension->id(), CefString());
++}
++
++// Checking whether |path| is a directory touches disk, so it runs off the UI thread.
++void ContinueInstall(Profile* profile,
++                     CefRefPtr<CefExtensionInstallCallback> callback,
++                     base::FilePath path,
++                     bool is_directory) {
++  CEF_REQUIRE_UIT_RETURN_VOID();
++  if (is_directory) {
++    // Chromium disables unpacked extensions by default with
++    // DISABLE_UNSUPPORTED_DEVELOPER_EXTENSION unless developer mode is enabled
++    // on the profile (ExtensionManagement::IsAllowedByUnpackedDeveloperModePolicy).
++    // Loading an explicit local unpacked directory by an embedder is inherently
++    // a developer-mode operation, so enable it here (.crx installs do not need it).
++    //
++    // Call Chromium's helper rather than writing the pref directly so renderer
++    // processes and dynamic user-script state are notified as well.
++    extensions::util::SetDeveloperModeForProfile(profile, true);
++
++    scoped_refptr<extensions::UnpackedInstaller> installer =
++        extensions::UnpackedInstaller::Create(profile);
++    installer->set_be_noisy_on_failure(false);
++    installer->set_completion_callback(
++        base::BindOnce(&OnUnpackedInstalled, callback));
++    installer->Load(path);
++    return;
++  }
++
++  scoped_refptr<extensions::CrxInstaller> installer =
++      extensions::CrxInstaller::CreateSilent(profile);
++  // Off-store .crx installs are blocked by default; explicitly allow them when
++  // the embedder installs an extension from a caller-specified local path.
++  installer->set_off_store_install_allow_reason(
++      extensions::CrxInstaller::OffStoreInstallAllowedBecausePref);
++  installer->set_allow_silent_install(true);
++  installer->AddInstallerCallback(
++      base::BindOnce(&OnCrxInstalled, callback, installer));
++  installer->InstallCrx(path);
++}
++
++}  // namespace
++
++CefExtensionManagerImpl::CefExtensionManagerImpl(Profile* profile)
++    : profile_(profile) {}
++
++CefRefPtr<CefListValue> CefExtensionManagerImpl::GetExtensions() {
++  CEF_REQUIRE_UIT_RETURN(nullptr);
++  CefRefPtr<CefListValue> list = CefListValue::Create();
++  auto* registry = extensions::ExtensionRegistry::Get(profile_);
++  if (!registry) {
++    return list;
++  }
++  size_t index = 0;
++  for (const auto& extension : registry->enabled_extensions()) {
++    list->SetDictionary(index++, ToDictionary(*extension, true));
++  }
++  for (const auto& extension : registry->disabled_extensions()) {
++    list->SetDictionary(index++, ToDictionary(*extension, false));
++  }
++  return list;
++}
++
++void CefExtensionManagerImpl::Install(
++    const CefString& path,
++    CefRefPtr<CefExtensionInstallCallback> callback) {
++  CEF_REQUIRE_UIT_RETURN_VOID();
++  const base::FilePath file_path =
++      base::FilePath::FromUTF8Unsafe(path.ToString());
++  if (file_path.empty()) {
++    ReportFailure(callback, "Path is empty");
++    return;
++  }
++  base::ThreadPool::PostTaskAndReplyWithResult(
++      FROM_HERE, {base::MayBlock()},
++      base::BindOnce(
++          [](const base::FilePath& path) {
++            return base::DirectoryExists(path);
++          },
++          file_path),
++      base::BindOnce(&ContinueInstall, profile_, callback, file_path));
++}
++
++bool CefExtensionManagerImpl::Uninstall(const CefString& extension_id) {
++  CEF_REQUIRE_UIT_RETURN(false);
++  auto* registrar = extensions::ExtensionRegistrar::Get(profile_);
++  if (!registrar) {
++    return false;
++  }
++  std::u16string error;
++  return registrar->UninstallExtension(
++      extension_id.ToString(), extensions::UNINSTALL_REASON_MANAGEMENT_API,
++      &error);
++}
++
++bool CefExtensionManagerImpl::SetEnabled(const CefString& extension_id,
++                                         bool enabled) {
++  CEF_REQUIRE_UIT_RETURN(false);
++  auto* registry = extensions::ExtensionRegistry::Get(profile_);
++  auto* registrar = extensions::ExtensionRegistrar::Get(profile_);
++  if (!registry || !registrar) {
++    return false;
++  }
++  const std::string id = extension_id;
++  if (!registry->GetInstalledExtension(id)) {
++    return false;
++  }
++  if (enabled) {
++    registrar->EnableExtension(id);
++  } else {
++    registrar->DisableExtension(
++        id, {extensions::disable_reason::DISABLE_USER_ACTION});
++  }
++  return true;
++}
++
++// static
++CefRefPtr<CefExtensionManager> CefExtensionManager::GetForContext(
++    CefRefPtr<CefRequestContext> request_context) {
++  CEF_API_REQUIRE_ADDED(CEF_EXPERIMENTAL);
++  CEF_REQUIRE_UIT_RETURN(nullptr);
++
++  Profile* profile = CefRequestContextImpl::GetProfile(request_context);
++  if (!profile) {
++    return nullptr;
++  }
++  return new CefExtensionManagerImpl(profile);
++}
+diff --git a/libcef/browser/extension_manager_impl.h b/libcef/browser/extension_manager_impl.h
+new file mode 100644
+index 000000000..bb5488b01
+--- /dev/null
++++ b/libcef/browser/extension_manager_impl.h
+@@ -0,0 +1,34 @@
++// Copyright (c) 2026 The Chromium Embedded Framework Authors. All rights
++// reserved. Use of this source code is governed by a BSD-style license that can
++// be found in the LICENSE file.
++
++#ifndef CEF_LIBCEF_BROWSER_EXTENSION_MANAGER_IMPL_H_
++#define CEF_LIBCEF_BROWSER_EXTENSION_MANAGER_IMPL_H_
++#pragma once
++
++#include "base/memory/raw_ptr.h"
++#include "cef/include/cef_extension_manager.h"
++
++class Profile;
++
++class CefExtensionManagerImpl : public CefExtensionManager {
++ public:
++  explicit CefExtensionManagerImpl(Profile* profile);
++
++  CefExtensionManagerImpl(const CefExtensionManagerImpl&) = delete;
++  CefExtensionManagerImpl& operator=(const CefExtensionManagerImpl&) = delete;
++
++  // CefExtensionManager methods:
++  CefRefPtr<CefListValue> GetExtensions() override;
++  void Install(const CefString& path,
++               CefRefPtr<CefExtensionInstallCallback> callback) override;
++  bool Uninstall(const CefString& extension_id) override;
++  bool SetEnabled(const CefString& extension_id, bool enabled) override;
++
++ private:
++  const raw_ptr<Profile> profile_;
++
++  IMPLEMENT_REFCOUNTING(CefExtensionManagerImpl);
++};
++
++#endif  // CEF_LIBCEF_BROWSER_EXTENSION_MANAGER_IMPL_H_

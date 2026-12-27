@@ -1,0 +1,625 @@
+diff --git a/chrome/browser/autofill/personal_data_manager_factory.cc b/chrome/browser/autofill/personal_data_manager_factory.cc
+--- a/chrome/browser/autofill/personal_data_manager_factory.cc
++++ b/chrome/browser/autofill/personal_data_manager_factory.cc
+@@ -3,6 +3,11 @@
+ // found in the LICENSE file.
+
+ #include "chrome/browser/autofill/personal_data_manager_factory.h"
++
++#include "cef/libcef/features/features.h"
++#if BUILDFLAG(ENABLE_CEF)
++#include "cef/libcef/browser/prefs/in_memory_profile.h"  // nogncheck
++#endif
+
+ #include "base/no_destructor.h"
+ #include "base/strings/string_util.h"
+@@ -56,6 +61,7 @@
+           "PersonalDataManager",
+           ProfileSelections::Builder()
+               .WithRegular(ProfileSelection::kRedirectedToOriginal)
++              .WithCefOffTheRecord(ProfileSelection::kOwnInstance)
+               // TODO(crbug.com/40257657): Check if this service is needed in
+               // Guest mode.
+               .WithGuest(ProfileSelection::kRedirectedToOriginal)
+@@ -84,6 +90,18 @@
+   auto account_storage = WebDataServiceFactory::GetAutofillWebDataForAccount(
+       profile, ServiceAccessType::EXPLICIT_ACCESS);
+
++#if BUILDFLAG(ENABLE_CEF)
++  if (cef_memory_profile::IsCefOffTheRecord(profile)) {
++    // Keep explicit CEF OTR CRUD on its own databases. No parent history,
++    // sync account, strike database or image-fetcher state is attached.
++    return std::make_unique<PersonalDataManager>(
++        local_storage, account_storage, profile->GetPrefs(),
++        g_browser_process->local_state(), nullptr, nullptr, nullptr, nullptr,
++        nullptr, g_browser_process->GetApplicationLocale(),
++        GetCountryCodeFromVariations(), nullptr);
++  }
++#endif
++
+   // The HistoryServiceFactory redirects to the original profile.
+   auto* history_service = HistoryServiceFactory::GetForProfile(
+       profile, ServiceAccessType::EXPLICIT_ACCESS);
+diff --git a/chrome/browser/password_manager/factories/password_store_backend_factory.cc b/chrome/browser/password_manager/factories/password_store_backend_factory.cc
+--- a/chrome/browser/password_manager/factories/password_store_backend_factory.cc
++++ b/chrome/browser/password_manager/factories/password_store_backend_factory.cc
+@@ -3,6 +3,11 @@
+ // found in the LICENSE file.
+
+ #include "chrome/browser/password_manager/factories/password_store_backend_factory.h"
++
++#include "cef/libcef/features/features.h"
++#if BUILDFLAG(ENABLE_CEF)
++#include "cef/libcef/browser/prefs/in_memory_profile.h"  // nogncheck
++#endif
+
+ #include "base/trace_event/trace_event.h"
+ #include "build/build_config.h"
+@@ -50,7 +55,8 @@
+     const base::FilePath& login_db_directory,
+     PrefService* prefs,
+     os_crypt_async::OSCryptAsync* os_crypt_async,
+-    affiliations::AffiliationService* affiliation_service) {
++    affiliations::AffiliationService* affiliation_service,
++    bool in_memory) {
+   TRACE_EVENT0("passwords", is_account_store
+                                 ? "AccountPasswordStoreBackendCreation"
+                                 : "ProfilePasswordStoreBackendCreation");
+@@ -67,9 +73,14 @@
+   }
+   return std::make_unique<password_manager::PasswordStoreAndroidLocalBackend>();
+ #else   //  BUILDFLAG(IS_ANDROID)
++#if BUILDFLAG(ENABLE_CEF)
++  in_memory = in_memory ||
++              cef_memory_profile::IsTransientBootstrapPath(login_db_directory);
++#endif
+   std::unique_ptr<password_manager::LoginDatabase> login_db(
+       password_manager::CreateLoginDatabase(is_account_store,
+-                                            login_db_directory, prefs));
++                                            login_db_directory, prefs,
++                                            in_memory));
+   SetIsUserDataDirPolicySet(login_db.get());
+   auto behavior = is_account_store
+                       ? syncer::WipeModelUponSyncDisabledBehavior::kAlways
+diff --git a/chrome/browser/password_manager/factories/password_store_backend_factory.h b/chrome/browser/password_manager/factories/password_store_backend_factory.h
+--- a/chrome/browser/password_manager/factories/password_store_backend_factory.h
++++ b/chrome/browser/password_manager/factories/password_store_backend_factory.h
+@@ -33,6 +33,7 @@
+     const base::FilePath& login_db_directory,
+     PrefService* prefs,
+     os_crypt_async::OSCryptAsync* os_crypt_async,
+-    affiliations::AffiliationService* affiliation_service);
++    affiliations::AffiliationService* affiliation_service,
++    bool in_memory = false);
+
+ #endif  // CHROME_BROWSER_PASSWORD_MANAGER_FACTORIES_PASSWORD_STORE_BACKEND_FACTORY_H_
+diff --git a/chrome/browser/password_manager/factories/profile_password_store_factory.cc b/chrome/browser/password_manager/factories/profile_password_store_factory.cc
+--- a/chrome/browser/password_manager/factories/profile_password_store_factory.cc
++++ b/chrome/browser/password_manager/factories/profile_password_store_factory.cc
+@@ -3,6 +3,11 @@
+ // found in the LICENSE file.
+
+ #include "chrome/browser/password_manager/factories/profile_password_store_factory.h"
++
++#include "cef/libcef/features/features.h"
++#if BUILDFLAG(ENABLE_CEF)
++#include "cef/libcef/browser/prefs/in_memory_profile.h"  // nogncheck
++#endif
+
+ #include <memory>
+ #include <utility>
+@@ -44,7 +49,11 @@
+ scoped_refptr<RefcountedKeyedService> BuildPasswordStore(
+     content::BrowserContext* context) {
+   Profile* profile = Profile::FromBrowserContext(context);
+-  DCHECK(!profile->IsOffTheRecord());
++  bool in_memory = false;
++#if BUILDFLAG(ENABLE_CEF)
++  in_memory = cef_memory_profile::UseInMemoryStorage(profile);
++#endif
++  DCHECK(!profile->IsOffTheRecord() || in_memory);
+
+   affiliations::AffiliationService* affiliation_service = nullptr;
+ #if !BUILDFLAG(IS_ANDROID)
+@@ -56,9 +65,14 @@
+           CreatePasswordStoreBackend(password_manager::kProfileStore,
+                                      profile->GetPath(), profile->GetPrefs(),
+                                      g_browser_process->os_crypt_async(),
+-                                     affiliation_service));
++                                     affiliation_service, in_memory));
+
+   ps->Init();
++  // This store belongs to the CEF OTR (or the transient bootstrap Profile),
++  // not the ordinary parent. Do not attach parent cleanup/sync-metrics tasks.
++  if (in_memory) {
++    return ps;
++  }
+   password_manager::SanitizeAndMigrateCredentials(
+       CredentialsCleanerRunnerFactory::GetForProfile(profile), ps,
+       password_manager::kProfileStore, profile->GetPrefs(), base::Seconds(60),
+@@ -81,9 +95,8 @@
+ scoped_refptr<PasswordStoreInterface>
+ ProfilePasswordStoreFactory::GetForProfile(Profile* profile,
+                                            ServiceAccessType access_type) {
+-  // |profile| gets always redirected to a non-Incognito profile below, so
+-  // Incognito & IMPLICIT_ACCESS means that incognito browsing session would
+-  // result in traces in the normal profile without the user knowing it.
++  // Preserve the implicit webpage OTR restriction. Explicit CEF OTR access
++  // selects its own in-memory store; other OTRs still use Chrome's mapping.
+   if (access_type == ServiceAccessType::IMPLICIT_ACCESS &&
+       profile->IsOffTheRecord()) {
+     return nullptr;
+@@ -109,6 +122,7 @@
+           "ProfilePasswordStore",
+           ProfileSelections::Builder()
+               .WithRegular(ProfileSelection::kRedirectedToOriginal)
++              .WithCefOffTheRecord(ProfileSelection::kOwnInstance)
+               .WithAshInternals(ProfileSelection::kNone)
+               .Build()) {
+   DependsOn(AffiliationServiceFactory::GetInstance());
+diff --git a/chrome/browser/prefs/chrome_pref_service_factory.cc b/chrome/browser/prefs/chrome_pref_service_factory.cc
+--- a/chrome/browser/prefs/chrome_pref_service_factory.cc
++++ b/chrome/browser/prefs/chrome_pref_service_factory.cc
+@@ -3,6 +3,11 @@
+ // found in the LICENSE file.
+
+ #include "chrome/browser/prefs/chrome_pref_service_factory.h"
++
++#include "cef/libcef/features/features.h"
++#if BUILDFLAG(ENABLE_CEF)
++#include "cef/libcef/browser/prefs/in_memory_profile.h"  // nogncheck
++#endif
+
+ #include <stddef.h>
+
+@@ -50,6 +55,7 @@
+ #include "components/prefs/pref_notifier_impl.h"
+ #include "components/prefs/pref_registry.h"
+ #include "components/prefs/pref_registry_simple.h"
++#include "components/prefs/in_memory_pref_store.h"
+ #include "components/prefs/pref_service.h"
+ #include "components/prefs/pref_store.h"
+ #include "components/prefs/pref_value_store.h"
+@@ -409,18 +415,26 @@
+     os_crypt_async::OSCryptAsync* os_crypt_async) {
+   TRACE_EVENT0("browser", "chrome_prefs::CreateProfilePrefs");
+
+-  mojo::PendingRemote<prefs::mojom::ResetOnLoadObserver> reset_on_load_observer;
+-  mojo::MakeSelfOwnedReceiver(
+-      std::make_unique<ResetOnLoadObserverImpl>(profile_path),
+-      reset_on_load_observer.InitWithNewPipeAndPassReceiver());
+   sync_preferences::PrefServiceSyncableFactory factory;
+-
+-  scoped_refptr<PersistentPrefStore> user_pref_store =
+-      CreateProfilePrefStoreManager(profile_path)
+-          ->CreateProfilePrefStore(
+-              GetTrackingConfiguration(), kTrackedPrefsReportingIDsCount,
+-              io_task_runner, std::move(reset_on_load_observer),
+-              std::move(validation_delegate), os_crypt_async);
++  scoped_refptr<PersistentPrefStore> user_pref_store;
++#if BUILDFLAG(ENABLE_CEF)
++  if (cef_memory_profile::IsTransientBootstrapPath(profile_path)) {
++    // Select memory before creating a JsonPrefStore or a reset-on-load writer.
++    user_pref_store = base::MakeRefCounted<InMemoryPrefStore>();
++  } else
++#endif
++  {
++    mojo::PendingRemote<prefs::mojom::ResetOnLoadObserver> reset_on_load_observer;
++    mojo::MakeSelfOwnedReceiver(
++        std::make_unique<ResetOnLoadObserverImpl>(profile_path),
++        reset_on_load_observer.InitWithNewPipeAndPassReceiver());
++    user_pref_store = CreateProfilePrefStoreManager(profile_path)
++                          ->CreateProfilePrefStore(
++                              GetTrackingConfiguration(),
++                              kTrackedPrefsReportingIDsCount, io_task_runner,
++                              std::move(reset_on_load_observer),
++                              std::move(validation_delegate), os_crypt_async);
++  }
+
+ #if BUILDFLAG(IS_CHROMEOS)
+   io_task_runner->PostTask(
+diff --git a/chrome/browser/profiles/profile_selections.cc b/chrome/browser/profiles/profile_selections.cc
+--- a/chrome/browser/profiles/profile_selections.cc
++++ b/chrome/browser/profiles/profile_selections.cc
+@@ -3,6 +3,11 @@
+ // found in the LICENSE file.
+
+ #include "chrome/browser/profiles/profile_selections.h"
++
++#include "cef/libcef/features/features.h"
++#if BUILDFLAG(ENABLE_CEF)
++#include "cef/libcef/browser/prefs/in_memory_profile.h"  // nogncheck
++#endif
+
+ #include "base/memory/ptr_util.h"
+ #include "chrome/browser/profiles/profile.h"
+@@ -32,6 +37,12 @@
+ ProfileSelections::Builder& ProfileSelections::Builder::WithRegular(
+     ProfileSelection selection) {
+   selections_->SetProfileSelectionForRegular(selection);
++  return *this;
++}
++
++ProfileSelections::Builder& ProfileSelections::Builder::WithCefOffTheRecord(
++    ProfileSelection selection) {
++  selections_->SetProfileSelectionForCefOffTheRecord(selection);
+   return *this;
+ }
+
+@@ -123,6 +134,12 @@
+
+ ProfileSelection ProfileSelections::GetProfileSelection(
+     Profile* profile) const {
++#if BUILDFLAG(ENABLE_CEF)
++  if (cef_off_the_record_profile_selection_ &&
++      cef_memory_profile::IsCefOffTheRecord(profile)) {
++    return *cef_off_the_record_profile_selection_;
++  }
++#endif
+ #if BUILDFLAG(IS_CHROMEOS)
+   // This check has to be performed before the check on
+   // `profile->IsRegularProfile()` because profiles that are internal ASH
+@@ -155,6 +172,11 @@
+   regular_profile_selection_ = selection;
+ }
+
++void ProfileSelections::SetProfileSelectionForCefOffTheRecord(
++    ProfileSelection selection) {
++  cef_off_the_record_profile_selection_ = selection;
++}
++
+ void ProfileSelections::SetProfileSelectionForGuest(
+     ProfileSelection selection) {
+   guest_profile_selection_ = selection;
+diff --git a/chrome/browser/profiles/profile_selections.h b/chrome/browser/profiles/profile_selections.h
+--- a/chrome/browser/profiles/profile_selections.h
++++ b/chrome/browser/profiles/profile_selections.h
+@@ -6,6 +6,7 @@
+ #define CHROME_BROWSER_PROFILES_PROFILE_SELECTIONS_H_
+
+ #include <memory>
++#include <optional>
+
+ class Profile;
+
+@@ -54,6 +55,9 @@
+
+     // Builder setters
+     Builder& WithRegular(ProfileSelection selection);
++    // Override only CEF's unique OTR Profiles; other Chrome OTRs retain their
++    // existing factory mapping. Ignored in builds without CEF.
++    Builder& WithCefOffTheRecord(ProfileSelection selection);
+     Builder& WithGuest(ProfileSelection selection);
+     Builder& WithSystem(ProfileSelection selection);
+     // In Ash there are internal profiles that are not user profiles, such as a
+@@ -131,6 +135,7 @@
+   ProfileSelections();
+
+   void SetProfileSelectionForRegular(ProfileSelection selection);
++  void SetProfileSelectionForCefOffTheRecord(ProfileSelection selection);
+   void SetProfileSelectionForGuest(ProfileSelection selection);
+   void SetProfileSelectionForSystem(ProfileSelection selection);
+   void SetProfileSelectionForAshInternals(ProfileSelection selection);
+@@ -142,6 +147,7 @@
+   // Default value for the mapping of
+   // Regular Profile -> `ProfileSelection::kOriginalOnly`
+   // Other Profile -> `ProfileSelection::kNone`.
++  std::optional<ProfileSelection> cef_off_the_record_profile_selection_;
+   ProfileSelection regular_profile_selection_ = ProfileSelection::kOriginalOnly;
+   ProfileSelection guest_profile_selection_ = ProfileSelection::kNone;
+   ProfileSelection system_profile_selection_ = ProfileSelection::kNone;
+diff --git a/chrome/browser/webdata_services/web_data_service_factory.cc b/chrome/browser/webdata_services/web_data_service_factory.cc
+--- a/chrome/browser/webdata_services/web_data_service_factory.cc
++++ b/chrome/browser/webdata_services/web_data_service_factory.cc
+@@ -3,6 +3,11 @@
+ // found in the LICENSE file.
+
+ #include "chrome/browser/webdata_services/web_data_service_factory.h"
++
++#include "cef/libcef/features/features.h"
++#if BUILDFLAG(ENABLE_CEF)
++#include "cef/libcef/browser/prefs/in_memory_profile.h"  // nogncheck
++#endif
+
+ #include "base/files/file_path.h"
+ #include "base/functional/bind.h"
+@@ -65,11 +70,16 @@
+ std::unique_ptr<KeyedService> BuildWebDataService(
+     content::BrowserContext* context) {
+   const base::FilePath& profile_path = context->GetPath();
++  bool in_memory = false;
++#if BUILDFLAG(ENABLE_CEF)
++  in_memory = cef_memory_profile::UseInMemoryStorage(
++      Profile::FromBrowserContext(context));
++#endif
+   return std::make_unique<WebDataServiceWrapper>(
+       profile_path, g_browser_process->GetApplicationLocale(),
+       content::GetUIThreadTaskRunner({}),
+       base::BindRepeating(&ProfileErrorCallback),
+-      g_browser_process->os_crypt_async());
++      g_browser_process->os_crypt_async(), in_memory);
+ }
+
+ }  // namespace
+@@ -166,6 +176,12 @@
+
+ content::BrowserContext* WebDataServiceFactory::GetBrowserContextToUse(
+     content::BrowserContext* context) const {
++#if BUILDFLAG(ENABLE_CEF)
++  if (cef_memory_profile::IsCefOffTheRecord(
++          Profile::FromBrowserContext(context))) {
++    return context;
++  }
++#endif
+   return GetBrowserContextRedirectedInIncognito(context);
+ }
+
+diff --git a/components/password_manager/core/browser/password_store/login_database.cc b/components/password_manager/core/browser/password_store/login_database.cc
+--- a/components/password_manager/core/browser/password_store/login_database.cc
++++ b/components/password_manager/core/browser/password_store/login_database.cc
+@@ -1070,8 +1070,10 @@
+
+ LoginDatabase::LoginDatabase(const base::FilePath& db_path,
+                              IsAccountStore is_account_store,
+-                             DeletingUndecryptablePasswordsEnabled can_delete)
++                             DeletingUndecryptablePasswordsEnabled can_delete,
++                             bool in_memory)
+     : db_path_(db_path),
++      in_memory_(in_memory),
+       is_account_store_(is_account_store),
+       // Set options for a small, private database (based on WebDatabase).
+       db_(sql::DatabaseOptions().set_page_size(2048).set_cache_size(32),
+@@ -1088,7 +1090,7 @@
+       std::move(on_undecryptable_passwords_removed);
+   encryptor_ = std::move(encryptor);
+
+-  if (!db_.Open(db_path_)) {
++  if (!(in_memory_ ? db_.OpenInMemory() : db_.Open(db_path_))) {
+     LogDatabaseInitError(OPEN_FILE_ERROR);
+     LOG(ERROR) << "Unable to open the password store database.";
+     return false;
+@@ -1886,7 +1888,9 @@
+
+   meta_table_.Reset();
+   db_.Close();
+-  sql::Database::Delete(db_path_);
++  if (!in_memory_) {
++    sql::Database::Delete(db_path_);
++  }
+   return Init(std::move(on_undecryptable_passwords_removed_),
+               std::move(encryptor_));
+ }
+diff --git a/components/password_manager/core/browser/password_store/login_database.h b/components/password_manager/core/browser/password_store/login_database.h
+--- a/components/password_manager/core/browser/password_store/login_database.h
++++ b/components/password_manager/core/browser/password_store/login_database.h
+@@ -64,7 +64,8 @@
+   LoginDatabase(const base::FilePath& db_path,
+                 IsAccountStore is_account_store,
+                 DeletingUndecryptablePasswordsEnabled can_delete =
+-                    DeletingUndecryptablePasswordsEnabled(true));
++                    DeletingUndecryptablePasswordsEnabled(true),
++                bool in_memory = false);
+   LoginDatabase(const LoginDatabase&) = delete;
+   LoginDatabase& operator=(const LoginDatabase&) = delete;
+
+@@ -354,6 +355,8 @@
+                            const std::vector<PasswordNote>& notes);
+
+   const base::FilePath db_path_;
++  // Memory databases never open, delete, or recover a file at db_path_.
++  const bool in_memory_;
+   const IsAccountStore is_account_store_;
+
+   // `on_undecryptable_passwords_removed_`is called to signal whether user
+diff --git a/components/password_manager/core/browser/password_store_factory_util.cc b/components/password_manager/core/browser/password_store_factory_util.cc
+--- a/components/password_manager/core/browser/password_store_factory_util.cc
++++ b/components/password_manager/core/browser/password_store_factory_util.cc
+@@ -48,12 +48,13 @@
+ std::unique_ptr<LoginDatabase> CreateLoginDatabase(
+     password_manager::IsAccountStore is_account_store,
+     const base::FilePath& db_directory,
+-    PrefService* prefs) {
++    PrefService* prefs,
++    bool in_memory) {
+   base::FilePath login_db_file_path =
+       db_directory.Append(is_account_store ? kLoginDataForAccountFileName
+                                            : kLoginDataForProfileFileName);
+   return std::make_unique<LoginDatabase>(login_db_file_path, is_account_store,
+-                                         GetPolicyFromPrefs(prefs));
++                                         GetPolicyFromPrefs(prefs), in_memory);
+ }
+ #endif  // !BUILDFLAG(IS_ANDROID)
+
+diff --git a/components/password_manager/core/browser/password_store_factory_util.h b/components/password_manager/core/browser/password_store_factory_util.h
+--- a/components/password_manager/core/browser/password_store_factory_util.h
++++ b/components/password_manager/core/browser/password_store_factory_util.h
+@@ -34,7 +34,8 @@
+ std::unique_ptr<LoginDatabase> CreateLoginDatabase(
+     password_manager::IsAccountStore is_account_store,
+     const base::FilePath& db_directory,
+-    PrefService* prefs);
++    PrefService* prefs,
++    bool in_memory = false);
+ #endif  // !BUILDFLAG(IS_ANDROID)
+
+ // This function handles the following clean-ups of credentials:
+diff --git a/components/webdata_services/web_data_service_wrapper.cc b/components/webdata_services/web_data_service_wrapper.cc
+--- a/components/webdata_services/web_data_service_wrapper.cc
++++ b/components/webdata_services/web_data_service_wrapper.cc
+@@ -39,6 +39,7 @@
+ #include "components/signin/public/webdata/token_service_table.h"
+ #include "components/signin/public/webdata/token_web_data.h"
+ #include "components/sync/base/features.h"
++#include "components/webdata/common/web_database.h"
+ #include "components/webdata/common/web_database_service.h"
+ #include "components/webdata/common/webdata_constants.h"
+
+@@ -136,12 +137,16 @@
+     const std::string& application_locale,
+     const scoped_refptr<base::SequencedTaskRunner>& ui_task_runner,
+     const ShowErrorCallback& show_error_callback,
+-    os_crypt_async::OSCryptAsync* os_crypt) {
+-  base::FilePath path = context_path.Append(kWebDataFilename);
++    os_crypt_async::OSCryptAsync* os_crypt,
++    bool in_memory) {
++  const base::FilePath resource_path = context_path.Append(kWebDataFilename);
++  const base::FilePath path = in_memory
++                                  ? base::FilePath(WebDatabase::kInMemoryPath)
++                                  : resource_path;
+   auto db_task_runner = base::ThreadPool::CreateSequencedTaskRunnerForResource(
+       {base::MayBlock(), base::TaskPriority::USER_VISIBLE,
+        base::TaskShutdownBehavior::BLOCK_SHUTDOWN},
+-      path);
++      resource_path);
+   profile_database_ = base::MakeRefCounted<WebDatabaseService>(
+       path, ui_task_runner, db_task_runner);
+
+@@ -231,7 +236,8 @@
+                      db_task_runner, profile_autofill_web_data_));
+
+   const base::FilePath account_storage_path =
+-      context_path.Append(kAccountWebDataFilename);
++      in_memory ? base::FilePath(WebDatabase::kInMemoryPath)
++                : context_path.Append(kAccountWebDataFilename);
+
+   // Account database must run backend on same sequence as profile database. See
+   // comment in ChromeSyncClient::CreateDataTypeControllers.
+diff --git a/components/webdata_services/web_data_service_wrapper.h b/components/webdata_services/web_data_service_wrapper.h
+--- a/components/webdata_services/web_data_service_wrapper.h
++++ b/components/webdata_services/web_data_service_wrapper.h
+@@ -75,7 +75,8 @@
+       const std::string& application_locale,
+       const scoped_refptr<base::SequencedTaskRunner>& ui_task_runner,
+       const ShowErrorCallback& show_error_callback,
+-      os_crypt_async::OSCryptAsync* os_crypt);
++      os_crypt_async::OSCryptAsync* os_crypt,
++      bool in_memory = false);
+
+   WebDataServiceWrapper(const WebDataServiceWrapper&) = delete;
+   WebDataServiceWrapper& operator=(const WebDataServiceWrapper&) = delete;
+diff --git a/chrome/browser/autofill/BUILD.gn b/chrome/browser/autofill/BUILD.gn
+--- a/chrome/browser/autofill/BUILD.gn
++++ b/chrome/browser/autofill/BUILD.gn
+@@ -5,6 +5,7 @@
+ import("//build/buildflag_header.gni")
+ import("//build/config/ui.gni")
+ import("//extensions/buildflags/buildflags.gni")
++import("//cef/libcef/features/features.gni")
+ 
+ assert(!is_fuchsia, "Fuchsia shouldn't use anything in //chrome")
+ 
+@@ -184,6 +185,11 @@
+       "//chrome/browser/image_fetcher",
+       "//components/sync/base",
+     ]
++  }
++
++  # CEF: the patched sources include cef/libcef headers (vlxbrowser 0002).
++  if (enable_cef) {
++    configs += [ "//cef/libcef/features:config" ]
+   }
+ }
+ 
+diff --git a/chrome/browser/password_manager/factories/BUILD.gn b/chrome/browser/password_manager/factories/BUILD.gn
+--- a/chrome/browser/password_manager/factories/BUILD.gn
++++ b/chrome/browser/password_manager/factories/BUILD.gn
+@@ -3,6 +3,7 @@
+ # found in the LICENSE file.
+ 
+ import("//build/config/chrome_build.gni")
++import("//cef/libcef/features/features.gni")
+ 
+ source_set("factories") {
+   sources = [
+@@ -71,6 +72,11 @@
+       "//chrome/browser/password_manager/android:utils",
+     ]
+   }
++
++  # CEF: the patched sources include cef/libcef headers (vlxbrowser 0002).
++  if (enable_cef) {
++    configs += [ "//cef/libcef/features:config" ]
++  }
+ }
+ 
+ source_set("backend_factory") {
+@@ -99,6 +105,11 @@
+   if (is_win || is_mac) {
+     deps += [ "//chrome/browser/policy:path_parser" ]
+   }
++
++  # CEF: the patched sources include cef/libcef headers (vlxbrowser 0002).
++  if (enable_cef) {
++    configs += [ "//cef/libcef/features:config" ]
++  }
+ }
+ 
+ if (!is_android) {
+diff --git a/chrome/browser/prefs/BUILD.gn b/chrome/browser/prefs/BUILD.gn
+--- a/chrome/browser/prefs/BUILD.gn
++++ b/chrome/browser/prefs/BUILD.gn
+@@ -9,6 +9,7 @@
+ import("//extensions/buildflags/buildflags.gni")
+ import("//pdf/features.gni")
+ import("//rlz/buildflags/buildflags.gni")
++import("//cef/libcef/features/features.gni")
+ 
+ assert(is_win || is_mac || is_linux || is_chromeos || is_android)
+ 
+@@ -473,6 +474,11 @@
+ 
+   if (!is_android) {
+     deps += [ "//chrome/browser/ui:browser_view_prefs" ]
++  }
++
++  # CEF: the patched sources include cef/libcef headers (vlxbrowser 0002).
++  if (enable_cef) {
++    configs += [ "//cef/libcef/features:config" ]
+   }
+ }
+ 
+diff --git a/chrome/browser/profiles/BUILD.gn b/chrome/browser/profiles/BUILD.gn
+--- a/chrome/browser/profiles/BUILD.gn
++++ b/chrome/browser/profiles/BUILD.gn
+@@ -11,6 +11,7 @@
+ import("//components/signin/features.gni")
+ import("//components/spellcheck/spellcheck_build_features.gni")
+ import("//extensions/buildflags/buildflags.gni")
++import("//cef/libcef/features/features.gni")
+ 
+ # This target should be the default place for adding public interface things
+ # (ie, non-factory, non-impl). There will likely need to be a :factory or :impl
+@@ -330,6 +331,11 @@
+   }
+   if (is_android) {
+     deps += [ "//chrome/browser/profiles/android:jni_headers" ]
++  }
++
++  # CEF: the patched sources include cef/libcef headers (vlxbrowser 0002).
++  if (enable_cef) {
++    configs += [ "//cef/libcef/features:config" ]
+   }
+ }
+ 
+diff --git a/chrome/browser/webdata_services/BUILD.gn b/chrome/browser/webdata_services/BUILD.gn
+--- a/chrome/browser/webdata_services/BUILD.gn
++++ b/chrome/browser/webdata_services/BUILD.gn
+@@ -2,6 +2,8 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//cef/libcef/features/features.gni")
++
+ source_set("webdata_services") {
+   sources = [ "web_data_service_factory.h" ]
+ 
+@@ -30,4 +32,9 @@
+     "//components/signin/public/webdata",
+     "//content/public/browser",
+   ]
++
++  # CEF: the patched sources include cef/libcef headers (vlxbrowser 0002).
++  if (enable_cef) {
++    configs += [ "//cef/libcef/features:config" ]
++  }
+ }

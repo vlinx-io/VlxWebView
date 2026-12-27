@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dialog Test</title>
+<style>
+  body { font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 32px; color: #222; }
+  h1 { font-size: 22px; }
+  section { margin: 18px 0; padding: 14px 16px; border: 1px solid #ddd; border-radius: 8px; }
+  h2 { font-size: 16px; margin: 0 0 8px; }
+  .result { color: #0a6; white-space: pre-wrap; margin-top: 6px; }
+  button { font-size: 14px; padding: 4px 12px; }
+</style>
+</head>
+<body>
+<h1>Dialog Test</h1>
+<p>Each item below opens a native OS dialog (provided by NativeDialogs in this sample).</p>
+
+<section>
+  <h2>Choose a single file</h2>
+  <input type="file" id="one">
+  <div class="result" id="one-result"></div>
+</section>
+
+<section>
+  <h2>Choose an image (filtered extensions)</h2>
+  <input type="file" id="image" accept=".png,.jpg,.jpeg,.gif">
+  <div class="result" id="image-result"></div>
+</section>
+
+<section>
+  <h2>Choose multiple files</h2>
+  <input type="file" id="many" multiple>
+  <div class="result" id="many-result"></div>
+</section>
+
+<section>
+  <h2>Choose a folder</h2>
+  <input type="file" id="folder" webkitdirectory>
+  <div class="result" id="folder-result"></div>
+</section>
+
+<section>
+  <h2>Download a file</h2>
+  <button id="download">Download hello.txt</button>
+  <div class="result" id="download-result"></div>
+</section>
+
+<section>
+  <h2>JavaScript dialogs</h2>
+  <button id="alert">alert</button>
+  <button id="confirm">confirm</button>
+  <div class="result" id="confirm-result"></div>
+</section>
+
+<script>
+  function show(id, files) {
+    const list = Array.from(files).map(f => (f.webkitRelativePath || f.name) + ' (' + f.size + ' bytes)');
+    document.getElementById(id).textContent = list.length ? 'Selected:\n' + list.slice(0, 10).join('\n')
+        + (list.length > 10 ? '\n... ' + list.length + ' items total' : '') : 'Cancelled';
+  }
+  for (const id of ['one', 'image', 'many', 'folder']) {
+    document.getElementById(id).addEventListener('change', e => show(id + '-result', e.target.files));
+  }
+  document.getElementById('download').addEventListener('click', () => {
+    const blob = new Blob(['Hello from vlx-webview\n'], { type: 'text/plain' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'hello.txt';
+    a.click();
+    document.getElementById('download-result').textContent = 'Download started; choose a destination to save';
+  });
+  document.getElementById('alert').addEventListener('click', () => alert('This is a page alert'));
+  document.getElementById('confirm').addEventListener('click', () => {
+    document.getElementById('confirm-result').textContent = confirm('Are you sure?') ? 'Clicked OK' : 'Clicked Cancel';
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,230 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>io.vlinx.webview</groupId>
+    <artifactId>vlx-webview-parent</artifactId>
+    <version>0.1.1-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>vlx-webview-compose</artifactId>
+
+  <name>VlxWebView Compose Desktop</name>
+  <description>Compose Desktop BrowserView integration for VlxWebView, written in Kotlin</description>
+
+  <!--
+    This is the only UI module that depends on Kotlin, kept isolated so non-Compose consumers
+    do not pull in any Kotlin runtime JARs.
+
+    Compose Multiplatform officially targets Gradle; building it cleanly with Maven requires
+    three workarounds documented inline below.
+  -->
+
+  <properties>
+    <kotlin.version>2.0.21</kotlin.version>
+    <compose.version>1.7.3</compose.version>
+    <!-- Skia bindings version aligned with Compose Desktop 1.7.3. -->
+    <skiko.version>0.8.18</skiko.version>
+    <kotlin.compiler.incremental>true</kotlin.compiler.incremental>
+    <skiko.artifact>unsupported-platform</skiko.artifact>
+  </properties>
+
+  <!--
+    Workaround 1: Compose transitive androidx artifacts are hosted on Google's Maven repository
+    rather than Maven Central (equivalent to google() in Gradle).
+  -->
+  <repositories>
+    <repository>
+      <id>google</id>
+      <url>https://maven.google.com</url>
+    </repository>
+  </repositories>
+
+  <dependencies>
+    <dependency>
+      <groupId>io.vlinx.webview</groupId>
+      <artifactId>vlx-webview-core</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.jetbrains.kotlin</groupId>
+      <artifactId>kotlin-stdlib</artifactId>
+      <version>${kotlin.version}</version>
+    </dependency>
+
+    <!--
+      Workaround 2: Depend directly on the *-desktop JVM artifacts rather than the umbrella
+      multiplatform artifacts (such as org.jetbrains.compose.desktop:desktop). The umbrella
+      artifacts rely on Gradle Module Metadata for target resolution; Maven falls back to raw POMs,
+      pulling in Android variants and failing on conflicting exact version ranges in androidx
+      (e.g. [2.4.1,2.4.1] vs. [2.6.1,2.6.1]). The *-desktop artifacts have clean JVM-only POMs.
+    -->
+    <dependency>
+      <groupId>org.jetbrains.compose.ui</groupId>
+      <artifactId>ui-desktop</artifactId>
+      <version>${compose.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.jetbrains.compose.foundation</groupId>
+      <artifactId>foundation-desktop</artifactId>
+      <version>${compose.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.jetbrains.compose.material</groupId>
+      <artifactId>material-desktop</artifactId>
+      <version>${compose.version}</version>
+    </dependency>
+    <!-- Platform-specific Skiko native runtime selected via OS/CPU Maven profiles below. -->
+    <dependency>
+      <groupId>org.jetbrains.skiko</groupId>
+      <artifactId>${skiko.artifact}</artifactId>
+      <version>${skiko.version}</version>
+    </dependency>
+
+    <!--
+      Declared as provided so maven-dependency-plugin can expose its local JAR path property
+      for kotlin-maven-plugin's -Xplugin argument below (Workaround 3).
+    -->
+    <dependency>
+      <groupId>org.jetbrains.kotlin</groupId>
+      <artifactId>kotlin-compose-compiler-plugin</artifactId>
+      <version>${kotlin.version}</version>
+      <scope>provided</scope>
+    </dependency>
+  </dependencies>
+
+  <profiles>
+    <profile>
+      <id>skiko-macos-aarch64</id>
+      <activation><os><family>mac</family><arch>aarch64</arch></os></activation>
+      <properties><skiko.artifact>skiko-awt-runtime-macos-arm64</skiko.artifact></properties>
+    </profile>
+    <profile>
+      <id>skiko-macos-arm64</id>
+      <activation><os><family>mac</family><arch>arm64</arch></os></activation>
+      <properties><skiko.artifact>skiko-awt-runtime-macos-arm64</skiko.artifact></properties>
+    </profile>
+    <profile>
+      <id>skiko-macos-x86_64</id>
+      <activation><os><family>mac</family><arch>x86_64</arch></os></activation>
+      <properties><skiko.artifact>skiko-awt-runtime-macos-x64</skiko.artifact></properties>
+    </profile>
+    <profile>
+      <id>skiko-windows-amd64</id>
+      <activation><os><family>windows</family><arch>amd64</arch></os></activation>
+      <properties><skiko.artifact>skiko-awt-runtime-windows-x64</skiko.artifact></properties>
+    </profile>
+    <profile>
+      <id>skiko-windows-x86_64</id>
+      <activation><os><family>windows</family><arch>x86_64</arch></os></activation>
+      <properties><skiko.artifact>skiko-awt-runtime-windows-x64</skiko.artifact></properties>
+    </profile>
+    <profile>
+      <id>skiko-windows-aarch64</id>
+      <activation><os><family>windows</family><arch>aarch64</arch></os></activation>
+      <properties><skiko.artifact>skiko-awt-runtime-windows-arm64</skiko.artifact></properties>
+    </profile>
+    <profile>
+      <id>skiko-windows-arm64</id>
+      <activation><os><family>windows</family><arch>arm64</arch></os></activation>
+      <properties><skiko.artifact>skiko-awt-runtime-windows-arm64</skiko.artifact></properties>
+    </profile>
+    <profile>
+      <id>skiko-linux-amd64</id>
+      <activation><os><name>linux</name><arch>amd64</arch></os></activation>
+      <properties><skiko.artifact>skiko-awt-runtime-linux-x64</skiko.artifact></properties>
+    </profile>
+    <profile>
+      <id>skiko-linux-x86_64</id>
+      <activation><os><name>linux</name><arch>x86_64</arch></os></activation>
+      <properties><skiko.artifact>skiko-awt-runtime-linux-x64</skiko.artifact></properties>
+    </profile>
+    <profile>
+      <id>skiko-linux-aarch64</id>
+      <activation><os><name>linux</name><arch>aarch64</arch></os></activation>
+      <properties><skiko.artifact>skiko-awt-runtime-linux-arm64</skiko.artifact></properties>
+    </profile>
+    <profile>
+      <id>skiko-linux-arm64</id>
+      <activation><os><name>linux</name><arch>arm64</arch></os></activation>
+      <properties><skiko.artifact>skiko-awt-runtime-linux-arm64</skiko.artifact></properties>
+    </profile>
+  </profiles>
+
+  <build>
+    <sourceDirectory>src/main/kotlin</sourceDirectory>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-enforcer-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>require-skiko-platform</id>
+            <goals><goal>enforce</goal></goals>
+            <configuration>
+              <rules>
+                <requireProperty>
+                  <property>skiko.artifact</property>
+                  <regex>skiko-awt-runtime-(macos|windows|linux)-(arm64|x64)</regex>
+                  <regexMessage>No matching Skiko 0.8.18 runtime artifact was selected for this platform. Please verify your OS and JDK architecture (32-bit Windows is not currently supported).</regexMessage>
+                </requireProperty>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <!--
+          Expose each dependency's resolved local file path as a Maven property named
+          groupId:artifactId:type so -Xplugin below can reference the Compose compiler plugin JAR.
+        -->
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-dependency-plugin</artifactId>
+        <version>3.7.1</version>
+        <executions>
+          <execution>
+            <id>resolve-dependency-paths</id>
+            <phase>initialize</phase>
+            <goals>
+              <goal>properties</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.jetbrains.kotlin</groupId>
+        <artifactId>kotlin-maven-plugin</artifactId>
+        <version>${kotlin.version}</version>
+        <executions>
+          <execution>
+            <id>compile</id>
+            <phase>compile</phase>
+            <goals>
+              <goal>compile</goal>
+            </goals>
+        </execution>
+        </executions>
+        <configuration>
+          <jvmTarget>${maven.compiler.release}</jvmTarget>
+          <myIncremental>${kotlin.compiler.incremental}</myIncremental>
+          <!--
+            Workaround 3: kotlin-maven-plugin's <compilerPlugins> requires a Maven plugin wrapper,
+            which Compose only ships for Gradle (<plugin>compose</plugin> fails with
+            "Plugin not found: compose"). Instead, pass the compiler plugin JAR directly to kotlinc
+            via -Xplugin.
+
+            Use kotlin-compose-compiler-plugin (non-embeddable) rather than the -embeddable variant:
+            kotlin-maven-plugin runs against standard kotlin-compiler (unshaded), whereas the
+            embeddable variant relocates compiler package names and triggers AbstractMethodError.
+          -->
+          <args>
+            <arg>-Xplugin=${org.jetbrains.kotlin:kotlin-compose-compiler-plugin:jar}</arg>
+          </args>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+
+</project>

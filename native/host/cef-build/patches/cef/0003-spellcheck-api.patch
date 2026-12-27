@@ -1,0 +1,352 @@
+diff --git a/include/cef_spell_checker.h b/include/cef_spell_checker.h
+new file mode 100644
+index 000000000..1d8fc781c
+--- /dev/null
++++ b/include/cef_spell_checker.h
+@@ -0,0 +1,133 @@
++// Copyright (c) 2026 The Chromium Embedded Framework Authors. All rights
++// reserved. Use of this source code is governed by a BSD-style license that
++// can be found in the LICENSE file.
++//
++// ---------------------------------------------------------------------------
++//
++// The contents of this file must follow a specific format in order to
++// support the CEF translator tool. See the translator.README.txt file in the
++// tools directory for more information.
++//
++
++#ifndef CEF_INCLUDE_CEF_SPELL_CHECKER_H_
++#define CEF_INCLUDE_CEF_SPELL_CHECKER_H_
++#pragma once
++
++#include <vector>
++
++#include "include/cef_api_hash.h"
++#include "include/cef_base.h"
++#include "include/cef_request_context.h"
++
++#if CEF_API_ADDED(CEF_EXPERIMENTAL)
++
++///
++/// Provides access to the spell checking configuration of a request context
++/// (browsing profile): whether spell checking is on, which languages are
++/// checked, and the contents of the custom dictionary.
++///
++/// Note that on macOS the operating system spell checker is used instead of
++/// Hunspell. The language list is still stored in preferences but the platform
++/// checker performs its own language detection, so changes to the list may not
++/// take effect there.
++///
++/// The methods of this class may only be called on the browser process UI
++/// thread.
++///
++/*--cef(source=library,added=EXPERIMENTAL)--*/
++class CefSpellChecker : public virtual CefBaseRefCounted {
++ public:
++  ///
++  /// Returns the spell checker for |request_context|, or NULL if the context
++  /// is invalid or this method is called from the wrong thread. Pass NULL for
++  /// |request_context| to use the global request context.
++  ///
++  /*--cef(optional_param=request_context)--*/
++  static CefRefPtr<CefSpellChecker> GetForContext(
++      CefRefPtr<CefRequestContext> request_context);
++
++  ///
++  /// Returns true if spell checking is enabled.
++  ///
++  /*--cef()--*/
++  virtual bool IsEnabled() = 0;
++
++  ///
++  /// Enables or disables spell checking.
++  ///
++  /*--cef()--*/
++  virtual void SetEnabled(bool enabled) = 0;
++
++  ///
++  /// Returns the list of languages that are currently spell checked. Each
++  /// entry is a language code such as "en-US" or "de".
++  ///
++  /*--cef()--*/
++  virtual void GetLanguages(std::vector<CefString>& languages) = 0;
++
++  ///
++  /// Adds |language| to the list of spell checked languages. Returns false if
++  /// the language is not supported or is already in the list.
++  ///
++  /*--cef()--*/
++  virtual bool AddLanguage(const CefString& language) = 0;
++
++  ///
++  /// Removes |language| from the list of spell checked languages. Returns
++  /// false if the language was not in the list.
++  ///
++  /*--cef()--*/
++  virtual bool RemoveLanguage(const CefString& language) = 0;
++
++  ///
++  /// Returns true if the custom dictionary has finished loading. Words added
++  /// before loading completes are still applied, but GetCustomWords will
++  /// return an empty list.
++  ///
++  /*--cef()--*/
++  virtual bool IsCustomDictionaryLoaded() = 0;
++
++  ///
++  /// Returns the words in the custom dictionary.
++  ///
++  /*--cef()--*/
++  virtual void GetCustomWords(std::vector<CefString>& words) = 0;
++
++  ///
++  /// Adds |word| to the custom dictionary. Returns false if the word is
++  /// invalid or already present.
++  ///
++  /*--cef()--*/
++  virtual bool AddCustomWord(const CefString& word) = 0;
++
++  ///
++  /// Removes |word| from the custom dictionary. Returns false if the word was
++  /// not present.
++  ///
++  /*--cef()--*/
++  virtual bool RemoveCustomWord(const CefString& word) = 0;
++
++  ///
++  /// Returns true if |word| is in the custom dictionary.
++  ///
++  /*--cef()--*/
++  virtual bool HasCustomWord(const CefString& word) = 0;
++
++  ///
++  /// Fills |suggestions| with spelling suggestions for the misspelled |word|.
++  ///
++  /// This is only needed where the operating system spell checker is used,
++  /// which today means macOS. There
++  /// CefContextMenuParams::GetDictionarySuggestions returns an empty list,
++  /// because the suggestions live in the browser process while that list is
++  /// filled in the renderer. On platforms that use Hunspell the context menu
++  /// list is already filled and this method returns nothing.
++  ///
++  /*--cef()--*/
++  virtual void GetSuggestions(const CefString& word,
++                              std::vector<CefString>& suggestions) = 0;
++};
++
++#endif  // CEF_API_ADDED(CEF_EXPERIMENTAL)
++
++#endif  // CEF_INCLUDE_CEF_SPELL_CHECKER_H_
+diff --git a/libcef/browser/spell_checker_impl.cc b/libcef/browser/spell_checker_impl.cc
+new file mode 100644
+index 000000000..0b2436173
+--- /dev/null
++++ b/libcef/browser/spell_checker_impl.cc
+@@ -0,0 +1,160 @@
++// Copyright (c) 2026 The Chromium Embedded Framework Authors. All rights
++// reserved. Use of this source code is governed by a BSD-style license that can
++// be found in the LICENSE file.
++
++#include "cef/libcef/browser/spell_checker_impl.h"
++
++#include <string>
++
++#include "base/values.h"
++#include "cef/libcef/browser/request_context_impl.h"
++#include "cef/libcef/browser/thread_util.h"
++#include "cef/libcef/common/api_version_util.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/spellchecker/spellcheck_custom_dictionary.h"
++#include "chrome/browser/spellchecker/spellcheck_factory.h"
++#include "chrome/browser/spellchecker/spellcheck_service.h"
++#include "components/prefs/pref_service.h"
++#include "components/prefs/scoped_user_pref_update.h"
++#include "base/strings/utf_string_conversions.h"
++#include "components/spellcheck/browser/pref_names.h"
++#include "components/spellcheck/browser/spellcheck_platform.h"
++#include "components/spellcheck/common/spellcheck_features.h"
++#include "components/spellcheck/spellcheck_buildflags.h"
++
++namespace {
++
++// SpellcheckService owns the custom dictionary and loads lazily; GetForContext
++// instantiates the service on demand so the dictionary file is actually loaded.
++SpellcheckService* GetService(Profile* profile) {
++  return profile ? SpellcheckServiceFactory::GetForContext(profile) : nullptr;
++}
++
++SpellcheckCustomDictionary* GetCustomDictionary(Profile* profile) {
++  SpellcheckService* service = GetService(profile);
++  return service ? service->GetCustomDictionary() : nullptr;
++}
++
++}  // namespace
++
++CefSpellCheckerImpl::CefSpellCheckerImpl(Profile* profile) : profile_(profile) {}
++
++bool CefSpellCheckerImpl::IsEnabled() {
++  CEF_REQUIRE_UIT_RETURN(false);
++  return profile_->GetPrefs()->GetBoolean(spellcheck::prefs::kSpellCheckEnable);
++}
++
++void CefSpellCheckerImpl::SetEnabled(bool enabled) {
++  CEF_REQUIRE_UIT_RETURN_VOID();
++  profile_->GetPrefs()->SetBoolean(spellcheck::prefs::kSpellCheckEnable,
++                                   enabled);
++}
++
++void CefSpellCheckerImpl::GetLanguages(std::vector<CefString>& languages) {
++  CEF_REQUIRE_UIT_RETURN_VOID();
++  languages.clear();
++  for (const auto& value : profile_->GetPrefs()->GetList(
++           spellcheck::prefs::kSpellCheckDictionaries)) {
++    if (const std::string* code = value.GetIfString()) {
++      languages.push_back(*code);
++    }
++  }
++}
++
++bool CefSpellCheckerImpl::AddLanguage(const CefString& language) {
++  CEF_REQUIRE_UIT_RETURN(false);
++  const std::string code = language;
++  if (code.empty()) {
++    return false;
++  }
++  ScopedListPrefUpdate update(profile_->GetPrefs(),
++                              spellcheck::prefs::kSpellCheckDictionaries);
++  for (const auto& value : *update) {
++    if (value.is_string() && value.GetString() == code) {
++      return false;
++    }
++  }
++  update->Append(code);
++  return true;
++}
++
++bool CefSpellCheckerImpl::RemoveLanguage(const CefString& language) {
++  CEF_REQUIRE_UIT_RETURN(false);
++  const std::string code = language;
++  ScopedListPrefUpdate update(profile_->GetPrefs(),
++                              spellcheck::prefs::kSpellCheckDictionaries);
++  return update->EraseIf([&code](const base::Value& value) {
++    return value.is_string() && value.GetString() == code;
++  }) > 0;
++}
++
++bool CefSpellCheckerImpl::IsCustomDictionaryLoaded() {
++  CEF_REQUIRE_UIT_RETURN(false);
++  SpellcheckCustomDictionary* dictionary = GetCustomDictionary(profile_);
++  return dictionary && dictionary->IsLoaded();
++}
++
++void CefSpellCheckerImpl::GetCustomWords(std::vector<CefString>& words) {
++  CEF_REQUIRE_UIT_RETURN_VOID();
++  words.clear();
++  SpellcheckCustomDictionary* dictionary = GetCustomDictionary(profile_);
++  if (!dictionary) {
++    return;
++  }
++  for (const std::string& word : dictionary->GetWords()) {
++    words.push_back(word);
++  }
++}
++
++bool CefSpellCheckerImpl::AddCustomWord(const CefString& word) {
++  CEF_REQUIRE_UIT_RETURN(false);
++  SpellcheckCustomDictionary* dictionary = GetCustomDictionary(profile_);
++  return dictionary && dictionary->AddWord(word);
++}
++
++bool CefSpellCheckerImpl::RemoveCustomWord(const CefString& word) {
++  CEF_REQUIRE_UIT_RETURN(false);
++  SpellcheckCustomDictionary* dictionary = GetCustomDictionary(profile_);
++  const bool removed = dictionary && dictionary->RemoveWord(word);
++
++  return removed;
++}
++
++bool CefSpellCheckerImpl::HasCustomWord(const CefString& word) {
++  CEF_REQUIRE_UIT_RETURN(false);
++  SpellcheckCustomDictionary* dictionary = GetCustomDictionary(profile_);
++  return dictionary && dictionary->HasWord(word);
++}
++
++void CefSpellCheckerImpl::GetSuggestions(const CefString& word,
++                                        std::vector<CefString>& suggestions) {
++  CEF_REQUIRE_UIT_RETURN_VOID();
++  suggestions.clear();
++#if BUILDFLAG(USE_BROWSER_SPELLCHECKER)
++  // Used only on platforms with an OS spell checker (macOS); runs synchronously.
++  //
++  // Context menu parameters lack suggestions on macOS because Blink populates
++  // dictionary_suggestions either from cached marker data or by synchronously
++  // querying renderer-side Hunspell (see ContextMenuController::ShowContextMenu).
++  // On macOS the dictionary lives in the browser process without renderer Hunspell.
++  std::vector<std::u16string> platform_suggestions;
++  spellcheck_platform::FillSuggestionList(base::UTF8ToUTF16(word.ToString()),
++                                          &platform_suggestions);
++  for (const std::u16string& suggestion : platform_suggestions) {
++    suggestions.push_back(base::UTF16ToUTF8(suggestion));
++  }
++#endif
++}
++
++// static
++CefRefPtr<CefSpellChecker> CefSpellChecker::GetForContext(
++    CefRefPtr<CefRequestContext> request_context) {
++  CEF_API_REQUIRE_ADDED(CEF_EXPERIMENTAL);
++  CEF_REQUIRE_UIT_RETURN(nullptr);
++
++  Profile* profile = CefRequestContextImpl::GetProfile(request_context);
++  if (!profile) {
++    return nullptr;
++  }
++  return new CefSpellCheckerImpl(profile);
++}
+diff --git a/libcef/browser/spell_checker_impl.h b/libcef/browser/spell_checker_impl.h
+new file mode 100644
+index 000000000..3ae3f6744
+--- /dev/null
++++ b/libcef/browser/spell_checker_impl.h
+@@ -0,0 +1,41 @@
++// Copyright (c) 2026 The Chromium Embedded Framework Authors. All rights
++// reserved. Use of this source code is governed by a BSD-style license that can
++// be found in the LICENSE file.
++
++#ifndef CEF_LIBCEF_BROWSER_SPELL_CHECKER_IMPL_H_
++#define CEF_LIBCEF_BROWSER_SPELL_CHECKER_IMPL_H_
++#pragma once
++
++#include "base/memory/raw_ptr.h"
++#include "cef/include/cef_spell_checker.h"
++
++class Profile;
++
++class CefSpellCheckerImpl : public CefSpellChecker {
++ public:
++  explicit CefSpellCheckerImpl(Profile* profile);
++
++  CefSpellCheckerImpl(const CefSpellCheckerImpl&) = delete;
++  CefSpellCheckerImpl& operator=(const CefSpellCheckerImpl&) = delete;
++
++  // CefSpellChecker methods:
++  bool IsEnabled() override;
++  void SetEnabled(bool enabled) override;
++  void GetLanguages(std::vector<CefString>& languages) override;
++  bool AddLanguage(const CefString& language) override;
++  bool RemoveLanguage(const CefString& language) override;
++  bool IsCustomDictionaryLoaded() override;
++  void GetCustomWords(std::vector<CefString>& words) override;
++  bool AddCustomWord(const CefString& word) override;
++  bool RemoveCustomWord(const CefString& word) override;
++  bool HasCustomWord(const CefString& word) override;
++  void GetSuggestions(const CefString& word,
++                      std::vector<CefString>& suggestions) override;
++
++ private:
++  const raw_ptr<Profile> profile_;
++
++  IMPLEMENT_REFCOUNTING(CefSpellCheckerImpl);
++};
++
++#endif  // CEF_LIBCEF_BROWSER_SPELL_CHECKER_IMPL_H_

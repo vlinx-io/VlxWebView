@@ -1,0 +1,4 @@
+# Enforce LF line endings for shell scripts even on Windows checkouts
+*.sh text eol=lf
+*.zsh text eol=lf
+*.cmd text eol=crlf

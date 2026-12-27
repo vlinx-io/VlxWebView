@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <!-- Sample: embed a browser inside a Swing window. -->
+  <groupId>io.vlinx.webview.samples</groupId>
+  <artifactId>swing-browser</artifactId>
+  <version>1.0</version>
+
+  <properties>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <maven.compiler.release>17</maven.compiler.release>
+    <vlx-webview.version>0.1.1-SNAPSHOT</vlx-webview.version>
+  </properties>
+
+  <dependencies>
+    <!-- Swing integration; transitively includes vlx-webview-core. Use -javafx/-swt/-compose for other toolkits -->
+    <dependency>
+      <groupId>io.vlinx.webview</groupId>
+      <artifactId>vlx-webview-swing</artifactId>
+      <version>${vlx-webview.version}</version>
+    </dependency>
+  </dependencies>
+
+  <!--
+    Native browser host artifacts split by platform (similar to jxbrowser-mac-arm / -win64 / -linux64).
+    The profiles below automatically pick the host matching the build machine; when packaging for a
+    single platform, declare the corresponding dependency directly under <dependencies>.
+  -->
+  <profiles>
+    <profile>
+      <id>mac-arm</id>
+      <activation><os><family>mac</family><arch>aarch64</arch></os></activation>
+      <dependencies>
+        <dependency>
+          <groupId>io.vlinx.webview</groupId>
+          <artifactId>vlx-webview-mac-arm</artifactId>
+          <version>${vlx-webview.version}</version>
+        </dependency>
+      </dependencies>
+    </profile>
+    <profile>
+      <id>win64</id>
+      <activation><os><family>windows</family><arch>amd64</arch></os></activation>
+      <dependencies>
+        <dependency>
+          <groupId>io.vlinx.webview</groupId>
+          <artifactId>vlx-webview-win64</artifactId>
+          <version>${vlx-webview.version}</version>
+        </dependency>
+      </dependencies>
+    </profile>
+    <profile>
+      <id>linux64</id>
+      <activation><os><family>unix</family><name>Linux</name><arch>amd64</arch></os></activation>
+      <dependencies>
+        <dependency>
+          <groupId>io.vlinx.webview</groupId>
+          <artifactId>vlx-webview-linux64</artifactId>
+          <version>${vlx-webview.version}</version>
+        </dependency>
+      </dependencies>
+    </profile>
+  </profiles>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.13.0</version>
+      </plugin>
+      <plugin>
+        <!-- Run directly with: mvn compile exec:exec -->
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>exec-maven-plugin</artifactId>
+        <version>3.5.0</version>
+        <configuration>
+          <executable>java</executable>
+          <arguments>
+            <argument>-classpath</argument>
+            <classpath/>
+            <argument>samples.SwingBrowser</argument>
+          </arguments>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>

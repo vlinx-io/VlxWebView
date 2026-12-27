@@ -1,0 +1,23 @@
+diff --git a/libcef/browser/chrome/chrome_content_browser_client_cef.cc b/libcef/browser/chrome/chrome_content_browser_client_cef.cc
+index 06b6f8954..5620fd4ff 100644
+--- a/libcef/browser/chrome/chrome_content_browser_client_cef.cc
++++ b/libcef/browser/chrome/chrome_content_browser_client_cef.cc
+@@ -426,6 +426,18 @@ void ChromeContentBrowserClientCef::OverrideWebPreferences(
+   if (browser) {
+     renderer_prefs::SetCefPrefs(browser->settings(), *prefs);
+ 
++    // Windowless browsers lack a native window. On macOS, <select> dropdowns
++    // default to a native NSMenu requiring a real NSView, so nothing opens in
++    // OSR mode. Disabling external popups switches Blink to its internal
++    // WebPagePopup, the same path already working for date pickers in OSR.
++    // This WebPreferences field only exists under BUILDFLAG(IS_MAC); on other
++    // platforms Blink already renders <select> internally.
++#if BUILDFLAG(IS_MAC)
++    if (browser->IsWindowless()) {
++      prefs->should_disable_external_popups = true;
++    }
++#endif  // BUILDFLAG(IS_MAC)
++
+     // Runtime override takes precedence over CefBrowserSettings.
+     if (browser->ax_viewport_collapse().has_value()) {
+       prefs->accessibility_viewport_collapse =

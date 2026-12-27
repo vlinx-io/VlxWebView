@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>io.vlinx.webview</groupId>
+    <artifactId>vlx-webview-parent</artifactId>
+    <version>0.1.1-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>vlx-webview-javafx</artifactId>
+
+  <name>VlxWebView JavaFX</name>
+  <description>JavaFX BrowserView UI component</description>
+
+  <properties>
+    <javafx.platform>unsupported-platform</javafx.platform>
+  </properties>
+
+  <dependencies>
+    <dependency>
+      <groupId>io.vlinx.webview</groupId>
+      <artifactId>vlx-webview-core</artifactId>
+    </dependency>
+    <!-- Select only native classifiers published to Maven Central for this version. Unsupported platforms require a vendor build or an alternative toolkit. -->
+    <dependency>
+      <groupId>org.openjfx</groupId>
+      <artifactId>javafx-controls</artifactId>
+      <version>${javafx.version}</version>
+      <classifier>${javafx.platform}</classifier>
+    </dependency>
+  </dependencies>
+
+  <profiles>
+    <profile>
+      <id>javafx-macos-aarch64</id>
+      <activation><os><family>mac</family><arch>aarch64</arch></os></activation>
+      <properties><javafx.platform>mac-aarch64</javafx.platform></properties>
+    </profile>
+    <profile>
+      <id>javafx-macos-arm64</id>
+      <activation><os><family>mac</family><arch>arm64</arch></os></activation>
+      <properties><javafx.platform>mac-aarch64</javafx.platform></properties>
+    </profile>
+    <profile>
+      <id>javafx-macos-x86_64</id>
+      <activation><os><family>mac</family><arch>x86_64</arch></os></activation>
+      <properties><javafx.platform>mac</javafx.platform></properties>
+    </profile>
+    <profile>
+      <id>javafx-windows-amd64</id>
+      <activation><os><family>windows</family><arch>amd64</arch></os></activation>
+      <properties><javafx.platform>win</javafx.platform></properties>
+    </profile>
+    <profile>
+      <id>javafx-windows-x86_64</id>
+      <activation><os><family>windows</family><arch>x86_64</arch></os></activation>
+      <properties><javafx.platform>win</javafx.platform></properties>
+    </profile>
+    <profile>
+      <id>javafx-linux-amd64</id>
+      <activation><os><name>linux</name><arch>amd64</arch></os></activation>
+      <properties><javafx.platform>linux</javafx.platform></properties>
+    </profile>
+    <profile>
+      <id>javafx-linux-x86_64</id>
+      <activation><os><name>linux</name><arch>x86_64</arch></os></activation>
+      <properties><javafx.platform>linux</javafx.platform></properties>
+    </profile>
+  </profiles>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-enforcer-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>require-javafx-platform</id>
+            <goals><goal>enforce</goal></goals>
+            <configuration>
+              <rules>
+                <requireProperty>
+                  <property>javafx.platform</property>
+                  <regex>mac-aarch64|mac|win|linux</regex>
+                  <regexMessage>OpenJFX 21.0.6 on Maven Central does not provide runtime artifacts for this JDK architecture. Windows arm64, 32-bit Windows, and Linux arm64 require a matching vendor build or an alternative UI toolkit.</regexMessage>
+                </requireProperty>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+      </plugin>
+    </plugins>
+  </build>
+
+</project>

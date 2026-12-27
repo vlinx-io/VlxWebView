@@ -1,0 +1,21 @@
+diff --git a/BUILD.gn b/BUILD.gn
+index 3e7b547f5..cd9cb07db 100644
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -595,8 +595,16 @@ source_set("libcef_static") {
+     "libcef/browser/chrome/views/toolbar_view_impl.h",
+     "libcef/browser/chrome/views/toolbar_view_view.cc",
+     "libcef/browser/chrome/views/toolbar_view_view.h",
++    "libcef/browser/autofill_store_impl.cc",
++    "libcef/browser/autofill_store_impl.h",
++    "libcef/browser/autofill_suggestions_impl.cc",
++    "libcef/browser/autofill_suggestions_impl.h",
+     "libcef/browser/component_updater_impl.cc",
+     "libcef/browser/component_updater_impl.h",
++    "libcef/browser/extension_manager_impl.cc",
++    "libcef/browser/extension_manager_impl.h",
++    "libcef/browser/spell_checker_impl.cc",
++    "libcef/browser/spell_checker_impl.h",
+     "libcef/browser/context.cc",
+     "libcef/browser/context.h",
+     "libcef/browser/context_menu_params_impl.cc",
