@@ -18,8 +18,6 @@
 
 **VlxWebView** is an open-source library for embedding Chromium into Java desktop applications, designed as an open-source alternative to JxBrowser with comprehensive API and capability parity. Chromium runs out-of-process inside a standalone native host executable (`vlxhost`), while the Java client is 100% pure Java communicating with the host over Unix domain sockets and shared memory.
 
-> **This project is built with [VelaTerm](https://github.com/vlinx-io/VelaTerm).**
-
 For step-by-step setup, API recipes, platform packaging, code signing, and troubleshooting, read the **[User & Operations Manual](docs/user-guide.md)**.
 
 ## Architecture
