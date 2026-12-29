@@ -2,10 +2,19 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-[![Built with VelaTerm](https://img.shields.io/badge/Built%20with-VelaTerm-111827?style=flat-square)](https://github.com/vlinx-io/VelaTerm)
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue?style=flat-square)](LICENSE)
 [![Java](https://img.shields.io/badge/Java-17%2B-orange?style=flat-square)](java/pom.xml)
 [![CEF](https://img.shields.io/badge/CEF-151.3.24-green?style=flat-square)](native/host/cef-build/cef-lock.json)
+
+<p>
+  <a href="https://github.com/vlinx-io/VelaTerm">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/vlinx-io/VelaTerm/main/docs/assets/badges/built-with-velaterm-dark.svg">
+      <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/vlinx-io/VelaTerm/main/docs/assets/badges/built-with-velaterm-light.svg">
+      <img alt="Built with VelaTerm" src="https://raw.githubusercontent.com/vlinx-io/VelaTerm/main/docs/assets/badges/built-with-velaterm-dark.svg" width="196" height="44">
+    </picture>
+  </a>
+</p>
 
 **VlxWebView** is an open-source library for embedding Chromium into Java desktop applications, designed as an open-source alternative to JxBrowser with comprehensive API and capability parity. Chromium runs out-of-process inside a standalone native host executable (`vlxhost`), while the Java client is 100% pure Java communicating with the host over Unix domain sockets and shared memory.
 

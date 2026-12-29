@@ -2,10 +2,19 @@
 
 [English](README.md) | **简体中文**
 
-[![Built with VelaTerm](https://img.shields.io/badge/Built%20with-VelaTerm-111827?style=flat-square)](https://github.com/vlinx-io/VelaTerm)
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue?style=flat-square)](LICENSE)
 [![Java](https://img.shields.io/badge/Java-17%2B-orange?style=flat-square)](java/pom.xml)
 [![CEF](https://img.shields.io/badge/CEF-151.3.24-green?style=flat-square)](native/host/cef-build/cef-lock.json)
+
+<p>
+  <a href="https://github.com/vlinx-io/VelaTerm">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/vlinx-io/VelaTerm/main/docs/assets/badges/built-with-velaterm-dark.svg">
+      <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/vlinx-io/VelaTerm/main/docs/assets/badges/built-with-velaterm-light.svg">
+      <img alt="Built with VelaTerm" src="https://raw.githubusercontent.com/vlinx-io/VelaTerm/main/docs/assets/badges/built-with-velaterm-dark.svg" width="196" height="44">
+    </picture>
+  </a>
+</p>
 
 **VlxWebView** 是一个面向 Java 桌面应用的开源 Chromium 内嵌库，目标是以全面的 API 与能力对等成为 **JxBrowser 的开源平替**。Chromium 运行在独立的原生宿主进程（`vlxhost`）中，Java 侧为 100% 纯 Java 客户端，双方通过 Unix Domain Socket 与共享内存通信。
 
