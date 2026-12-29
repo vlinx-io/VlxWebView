@@ -1,4 +1,4 @@
-# VlxWebView
+# VlxWebView — JxBrowser 开源平替（JxBrowser Open Source Alternative）
 
 [English](README.md) | **简体中文**
 
@@ -15,8 +15,6 @@
     </picture>
   </a>
 </p>
-
-> **JxBrowser open source alternative（JxBrowser 开源平替）。**
 
 **VlxWebView** 是一个面向 Java 桌面应用的开源 Chromium 内嵌库，目标是以全面的 API 与能力对等成为 **JxBrowser 的开源平替**。Chromium 运行在独立的原生宿主进程（`vlxhost`）中，Java 侧为 100% 纯 Java 客户端，双方通过 Unix Domain Socket 与共享内存通信。
 

@@ -1,4 +1,4 @@
-# VlxWebView
+# VlxWebView — JxBrowser Open Source Alternative
 
 **English** | [简体中文](README.zh-CN.md)
 
@@ -16,9 +16,7 @@
   </a>
 </p>
 
-> **JxBrowser open source alternative.**
-
-**VlxWebView** is an open-source library for embedding Chromium into Java desktop applications, designed as a JxBrowser open source alternative with comprehensive API and capability parity. Chromium runs out-of-process inside a standalone native host executable (`vlxhost`), while the Java client is 100% pure Java communicating with the host over Unix domain sockets and shared memory.
+**VlxWebView** is an open-source library for embedding Chromium into Java desktop applications, designed as a JxBrowser Open Source Alternative with comprehensive API and capability parity. Chromium runs out-of-process inside a standalone native host executable (`vlxhost`), while the Java client is 100% pure Java communicating with the host over Unix domain sockets and shared memory.
 
 For step-by-step setup, API recipes, platform packaging, code signing, and troubleshooting, read the **[User & Operations Manual](docs/user-guide.md)**.
 
